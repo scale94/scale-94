@@ -11,6 +11,8 @@ import { emit as emitObs } from '../../observatory/observatoryBus';
 import { getPanopticonState } from '../lib/panopticon';
 import { assessSovereignty, redactCard, publishAssessment } from '../lib/sovereignty';
 import ColliderChamber from '../collider/ColliderChamber';
+import CrystallizeReticle from '../collider/CrystallizeReticle.jsx';
+import { CRYSTALLIZE_READY, crystallizeLabel, sealToCrystallize } from '../collider/crystallizeState.js';
 import { usePhaseAdvance } from '../collider/usePhaseAdvance';
 import { buildDomainMass } from '../collider/domainMass';
 import { DOMAINS, ELEM_DOMAINS, PHIL_MATH_DOMAINS, LIFE_HUM_DOMAINS, COGN_SYNTH_DOMAINS, FSK_DOMAINS, PLANET_DOMAINS, domainById } from '../collider/domains.js';
@@ -556,16 +558,42 @@ export default function LatentCollider({ onPolarity } = {}) {
   const [crystal,    setCrystal]    = useState(null);
   const [tesseract,  setTesseract]  = useState(null);
   const [sovereignView, setSovereignView] = useState(false);
+  // One crystallize state for both triggers (P4 ruling 0d). The generation
+  // guards against a seal that resolves after RESET or a new pair (ruling 0f):
+  // the seal itself still completes, but nothing it returns reaches the screen.
+  const [crystalState, setCrystalState] = useState(CRYSTALLIZE_READY);
+  const crystalGen = useRef(0);
+  const sealingRef = useRef(false);
+  // Seals run one at a time, in click order: a seal started after RESET can
+  // never be overtaken by the older one, so the spine ends on the newest accord.
+  const sealChain = useRef(Promise.resolve());
+  const retireCrystal = useCallback(() => {
+    crystalGen.current += 1;
+    sealingRef.current = false;
+    setCrystalState(CRYSTALLIZE_READY);
+  }, []);
 
   const handleCrystallize = useCallback(async () => {
     if (!result || domainA === null || domainB === null) return;
+    if (sealingRef.current) return;
+    sealingRef.current = true;
+    const gen = crystalGen.current;
+    const current = () => crystalGen.current === gen;
+    setCrystalState({ status: 'sealing' });
     const card = buildPerfumeCard(domainA, domainB, result);
     setCrystal(card);
     // Crystallize is the sealing moment (scent-aether P2): the base accord and a
     // fresh chaos salt are sealed under this visitor's ML-KEM-768 identity, and
     // only the envelope reaches the spine. Never throws: an unsealed card still
     // shows, but it never fills the fourth mark.
-    const seal = await sealAccordForSpine(card, aetherDeps());
+    const run = sealChain.current.then(() => sealAccordForSpine(card, aetherDeps()));
+    sealChain.current = run.catch(() => {});
+    let seal;
+    try { seal = await run; }
+    catch (_) { seal = { state: 'unsealed', reason: 'error' }; }
+    if (!current()) return;
+    sealingRef.current = false;
+    setCrystalState(sealToCrystallize(seal));
     if (seal.state === 'sealed') {
       emitObs('ciphers', 'cipher_sealed', { hashPrefix: seal.fp.slice(0, 10), source: 'accord' });
     }
@@ -579,6 +607,7 @@ export default function LatentCollider({ onPolarity } = {}) {
     // Build Tesseract cryptographic identity
     try {
       const profile = await buildTesseractProfile(card, result.accord, domainA, domainB, result);
+      if (!current()) return;
 
       // ── Sovereignty assessment — stage 5: panopticon load on this compile ──
       // Never blocks or breaks crystallize (spec §6): failure degrades to the
@@ -602,7 +631,7 @@ export default function LatentCollider({ onPolarity } = {}) {
       setTesseract(profile);
     } catch (e) {
       console.error('[TESSERACT] hash generation failed:', e);
-      setTesseract(null);
+      if (current()) setTesseract(null);
     }
   }, [result, domainA, domainB]);
 
@@ -835,6 +864,7 @@ export default function LatentCollider({ onPolarity } = {}) {
       phaseRef.current = 'selecting';
     } else if (domainB === null && id !== domainA) {
       setCrystal(null);
+      retireCrystal();
       setTesseract(null);
       setDomainB(id);
       runCollision(domainA, id);
@@ -846,6 +876,7 @@ export default function LatentCollider({ onPolarity } = {}) {
     } else {
       // Reset
       setCrystal(null);
+      retireCrystal();
       setTesseract(null);
       emitObs('essences', 'node_selected', { nodeId: id, name: domainById(id)?.name ?? null });
       setDomainA(id);
@@ -855,11 +886,12 @@ export default function LatentCollider({ onPolarity } = {}) {
       phaseRef.current = 'selecting';
       metricsRef.current = null;
     }
-  }, [domainA, domainB, phase, runCollision]);
+  }, [domainA, domainB, phase, runCollision, retireCrystal]);
 
   const handleReset = useCallback(() => {
     setCollisionFail(null);
     setCrystal(null);
+    retireCrystal();
     setTesseract(null);
     setDomainA(null);
     setDomainB(null);
@@ -871,7 +903,7 @@ export default function LatentCollider({ onPolarity } = {}) {
     setPhaseStart(performance.now());
     beamsRef.current = null;
     colliderBus.emit({ type: 'COLLIDER_PHASE', phase: 'idle' });
-  }, []);
+  }, [retireCrystal]);
 
   // ── colliding -> result: a clock, not the render loop ─────────────────────
   // See usePhaseAdvance.js: this used to fire from inside the Canvas2D
@@ -952,6 +984,7 @@ export default function LatentCollider({ onPolarity } = {}) {
           metrics={phase === 'colliding' || phase === 'result' ? metricsRef.current : null}
           phaseStartedAt={phaseStart}
         />
+        <CrystallizeReticle phase={phase} state={crystalState} onCrystallize={handleCrystallize} />
         {phase === 'idle' && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <div className="text-center border border-dashed border-fuchsia-500/20 rounded-sm px-10 py-6">
@@ -2254,14 +2287,18 @@ export default function LatentCollider({ onPolarity } = {}) {
               ⚗ distill collision into olfactory matter
             </span>
             <button
+              data-crystallize-bottom
               onClick={handleCrystallize}
+              disabled={crystalState.status === 'sealing'}
               className="text-[10px] font-mono uppercase tracking-widest px-4 py-1.5 rounded border transition-colors"
               style={{
-                borderColor: crystal ? 'rgba(255,215,0,0.4)' : 'rgba(255,215,0,0.15)',
-                color: crystal ? '#FFD700' : 'rgba(255,215,0,0.38)',
+                borderColor: crystalState.status === 'ready' ? 'rgba(217,70,239,0.2)' : 'rgba(217,70,239,0.4)',
+                color: crystalState.status === 'ready' ? 'rgba(217,70,239,0.55)' : 'rgba(245,208,254,0.85)',
               }}
             >
-              ⚗ {crystal ? 'RE-CRYSTALLIZE' : 'CRYSTALLIZE ACCORD'}
+              {crystalState.status === 'sealed' || crystalState.status === 'unsealed'
+                ? <><span aria-hidden="true" className="mr-3 opacity-80">{crystallizeLabel(crystalState)}</span>◈ RE-CRYSTALLIZE</>
+                : crystallizeLabel(crystalState)}
             </button>
           </div>
         </div>
