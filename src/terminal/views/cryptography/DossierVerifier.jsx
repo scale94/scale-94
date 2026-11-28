@@ -5,6 +5,7 @@
 import { useCallback, useState } from 'react';
 import { verifyDossier as defaultVerify, VERIFY_LINES, MAX_DOSSIER_BYTES } from '../../lib/verifyDossier';
 import { formatFingerprint } from '../../lib/identityVault';
+import { MATERIALS } from '../../scent/materials';
 
 const STATE_TONE = {
   verified: 'text-emerald-300/80',
@@ -17,30 +18,68 @@ async function readText(file) {
   return new Response(file).text();
 }
 
+// A dossier file is untrusted: every field is checked for its type before it is
+// rendered, and anything that is not what a compiled formula holds is named,
+// never guessed and never allowed to throw (final review I1).
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+const txt = (v) => (typeof v === 'string' || num(v) ? String(v) : '');
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const stockText = (stock) => (stock === 1 ? 'neat' : num(stock) ? `${+(stock * 100).toFixed(4)}% stock` : 'stock ?');
+const KIT_NAME = new Map(MATERIALS.map((m) => [m.id, m.name]));
+const ifraName = (c, rows) => txt(c.standard)
+  || txt(rows.find((r) => r.materialId === c.materialId)?.name)
+  || txt(KIT_NAME.get(c.materialId))
+  || txt(c.materialId);
+const readable = (b) => isObj(b) && isObj(b.batch) && num(b.batch.grams) && num(b.batch.vialMl)
+  && Array.isArray(b.rows) && b.rows.every((r) => isObj(r) && num(r.grams));
+
+function BatchView({ b }) {
+  if (!readable(b)) {
+    return <div className="mt-2 text-rose-300/70">this batch could not be read — nothing here is shown as a weight</div>;
+  }
+  return (
+    <div className="mt-2">
+      <div className="text-orange-900/70">{b.batch.grams.toFixed(2)} g · {b.batch.vialMl} ml</div>
+      {b.state !== 'ok' ? (
+        <div className="text-rose-300/70">FORMULA INFEASIBLE — {txt(b.reason)}</div>
+      ) : (
+        <>
+          {b.rows.map((r, i) => (
+            <div key={i} className="mb-0.5">
+              <div className="flex gap-2 text-orange-200/70">
+                <span className="truncate min-w-0">{txt(r.name)}</span>
+                <span className="ml-auto whitespace-nowrap">{r.grams.toFixed(2)} g</span>
+              </div>
+              <div className="text-[8px] text-orange-300/40">CAS {txt(r.cas)} · {stockText(r.stock)}</div>
+            </div>
+          ))}
+          {num(b.alcoholGrams) && <div className="text-orange-300/60">ethanol top-up {b.alcoholGrams.toFixed(2)} g</div>}
+          {Array.isArray(b.ifra) && b.ifra.filter((c) => isObj(c) && num(c.neatPct)).map((c, i) => (
+            <div key={`ifra-${i}`} className={c.ok ? 'text-orange-300/60' : 'text-rose-300/80'}>
+              {c.ok ? '✓' : '✗'} {ifraName(c, b.rows)} · {c.neatPct.toFixed(4)}% of {txt(c.limitPct)}%
+            </div>
+          ))}
+        </>
+      )}
+      {Array.isArray(b.log) && b.log.map((l, i) => <div key={`log-${i}`} className="text-orange-300/40">{txt(l)}</div>)}
+    </div>
+  );
+}
+
 function PayloadView({ payload, verified }) {
-  const b = payload.formula?.batches?.small ?? Object.values(payload.formula?.batches ?? {})[0];
+  const batches = isObj(payload.formula?.batches) ? Object.entries(payload.formula.batches) : [];
+  const build = isObj(payload.build) ? payload.build : {};
   return (
     <div data-testid="dossier-payload-view" className="mt-3 border-l border-orange-900/30 pl-3 text-[10px] font-mono">
       <div className="text-[8px] tracking-[0.25em] uppercase text-orange-900/70 mb-1">
         {verified ? 'the verified payload' : 'the payload as written — NOT VERIFIED'}
       </div>
-      <div className="text-orange-200/80 font-sans text-[12px]">{payload.name ?? 'an unnamed accord'}</div>
+      <div className="text-orange-200/80 font-sans text-[12px]">{txt(payload.name) || 'an unnamed accord'}</div>
       <div className="text-orange-300/50">
-        BUILD 0x{String(payload.build?.hash ?? '').slice(0, 8).toUpperCase()} · {payload.build?.verdict} · {payload.build?.element} · {payload.build?.compiledAt}
+        BUILD 0x{txt(build.hash).slice(0, 8).toUpperCase()} · {txt(build.verdict)} · {txt(build.element)} · {txt(build.compiledAt)}
       </div>
-      {b?.state === 'ok' && (
-        <div className="mt-2">
-          <div className="text-orange-900/70">{b.batch.grams.toFixed(2)} g · {b.batch.vialMl} ml</div>
-          {b.rows.map((r) => (
-            <div key={r.materialId} className="flex gap-2 text-orange-200/70">
-              <span className="truncate min-w-0">{r.name}</span>
-              <span className="ml-auto whitespace-nowrap">{r.grams.toFixed(2)} g</span>
-            </div>
-          ))}
-          {typeof b.alcoholGrams === 'number' && <div className="text-orange-300/60">ethanol top-up {b.alcoholGrams.toFixed(2)} g</div>}
-          {(b.log ?? []).map((l) => <div key={l} className="text-orange-300/40">{l}</div>)}
-        </div>
-      )}
+      {batches.length === 0 && <div className="mt-2 text-rose-300/70">no batch could be read</div>}
+      {batches.map(([k, b]) => <BatchView key={k} b={b} />)}
     </div>
   );
 }

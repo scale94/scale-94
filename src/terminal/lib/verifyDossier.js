@@ -22,7 +22,7 @@ import { aetherDeps } from './aetherRuntime.js';
 export const MAX_DOSSIER_BYTES = 4 * 1024 * 1024;
 
 export const VERIFY_LINES = Object.freeze({
-  verified: 'VERIFIED — unchanged since this key signed it · a signature names a key, not a person',
+  verified: 'VERIFIED — the signed payload is unchanged since this key signed it · a signature names a key, not a person · the page around it is not checked: weigh from the values below',
   forged: 'FORGED — the payload does not match its signature, or the key does not match its fingerprint',
   unsigned: 'UNSIGNED — this dossier carries no signature',
   'no-payload': 'NOT A DOSSIER — no signed payload in this file',

@@ -32,6 +32,7 @@ describe('dossierMarkdown — the raw secondary export (P4 ruling 10)', () => {
   it('a legacy export says it is unsigned and names no signer', () => {
     const legacy = dossierMarkdown(buildDossierPayload(artifact, null, null), null, 'small');
     expect(legacy).toContain('UNSIGNED — compiled before the dossier was signed');
+    expect(legacy).not.toContain('signed payload'); // final review M3
     expect(JSON.parse(legacy.match(/```json dossier-signature\n(.*)\n```/)[1])).toEqual({ state: 'unsigned', reason: 'legacy' });
   });
 

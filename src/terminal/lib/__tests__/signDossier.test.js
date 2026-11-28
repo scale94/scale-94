@@ -53,13 +53,19 @@ describe('signDossier — ML-DSA-65 over the canonical payload', () => {
   it('names an empty vault: no identity, no payload', async () => {
     const vault = createIdentityVault({ wasm, subtle, getRandomValues, store: memStore() });
     const r = await signDossier(artifact, REAL_CARD.name, { loadWasm: async () => wasm, getVault: async () => vault });
-    expect(r).toEqual({ dossierPayload: null, signature: { state: 'unsigned', reason: 'no-identity' } });
+    expect(r.signature).toEqual({ state: 'unsigned', reason: 'no-identity' });
+    // final review M4/M5: an unsigned formula still exports with its name, naming no signer
+    const p = parseDossierPayload(r.dossierPayload);
+    expect(p.ok).toBe(true);
+    expect(p.payload.signer).toBeNull();
+    expect(p.payload.name).toBe(REAL_CARD.name);
   });
 
   it('names a kernel that did not load', async () => {
     const { deps } = await withIdentity();
     const r = await signDossier(artifact, REAL_CARD.name, { ...deps, loadWasm: async () => { throw new Error('LinkError'); } });
     expect(r.signature).toEqual({ state: 'unsigned', reason: 'wasm-unavailable' });
+    expect(parseDossierPayload(r.dossierPayload).payload).toMatchObject({ signer: null, name: REAL_CARD.name });
   });
 
   it('refuses a signature that does not verify (and still hands back the payload)', async () => {
@@ -67,7 +73,9 @@ describe('signDossier — ML-DSA-65 over the canonical payload', () => {
     const broken = { ...wasm, mldsa65_sign: () => new Uint8Array(3309) };
     const r = await signDossier(artifact, REAL_CARD.name, { ...deps, loadWasm: async () => broken });
     expect(r.signature).toEqual({ state: 'unsigned', reason: 'self-verify-failed' });
-    expect(parseDossierPayload(r.dossierPayload).ok).toBe(true);
+    const p = parseDossierPayload(r.dossierPayload);
+    expect(p.ok).toBe(true);
+    expect(p.payload.signer).toBeNull(); // final review M4: never name a key that did not sign
   });
 
   it('never throws — a vault that will not open is a named fault', async () => {

@@ -22,7 +22,11 @@ export async function buildDossierExport(artifact, batchKey, ext, { loadFonts = 
 /** Hand the visitor a file. */
 export function saveFile({ filename, mime, text }) {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  // Attached while clicked, and the URL outlives the click: some Safari and older
+  // Firefox builds abort a download from a detached anchor or a revoked URL.
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  try { a.click(); } finally { a.remove(); }
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

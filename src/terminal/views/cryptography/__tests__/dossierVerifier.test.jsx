@@ -82,4 +82,53 @@ describe('DossierVerifier', () => {
     const src = readFileSync('src/terminal/views/cryptography/DossierVerifier.jsx', 'utf8');
     expect(src).not.toMatch(/dangerouslySetInnerHTML|innerHTML|<iframe|createObjectURL|srcDoc/);
   });
+
+  // final review I1: a crafted payload must never take the tab down
+  it.each([
+    ['a batch with no numbers', { ...PAYLOAD, formula: { batches: { small: { state: 'ok', batch: {} } } } }],
+    ['rows that are not an array', { ...PAYLOAD, formula: { batches: { small: { ...PAYLOAD.formula.batches.small, rows: 'x' } } } }],
+    ['a row with no grams', { ...PAYLOAD, formula: { batches: { small: { ...PAYLOAD.formula.batches.small, rows: [{ name: 'x' }] } } } }],
+    ['an object as the name', { ...PAYLOAD, name: { evil: true }, build: { verdict: {}, hash: 7 } }],
+    ['batches that are not an object', { ...PAYLOAD, formula: { batches: 3 } }],
+  ])('%s renders, never throws', async (_, payload) => {
+    const { container } = render(<DossierVerifier verify={async () => ({ state: 'unsigned', payload })} />);
+    await pick(container, file('x'));
+    expect(container.querySelector('[data-testid="dossier-verifier"]')).not.toBeNull();
+    expect(container.textContent).toContain(VERIFY_LINES.unsigned);
+  });
+
+  it('a malformed bench is named, not guessed', async () => {
+    const payload = { ...PAYLOAD, formula: { batches: { small: { state: 'ok', batch: {} } } } };
+    const { container } = render(<DossierVerifier verify={async () => ({ state: 'unsigned', payload })} />);
+    await pick(container, file('x'));
+    expect(container.textContent).toContain('this batch could not be read');
+  });
+
+  // final review I2 + M11: VERIFIED attests the payload, not the page; the view is the bench
+  it('VERIFIED says the page around the payload is not checked, and shows every batch with CAS, stock and IFRA', async () => {
+    const both = { ...PAYLOAD, formula: { batches: {
+      small: { ...PAYLOAD.formula.batches.small, ifra: [{ materialId: 'iso-e-super', ok: true, neatPct: 0.06, limitPct: 21.4 }] },
+      large: { ...PAYLOAD.formula.batches.small, batch: { grams: 10, vialMl: 15 }, rows: [{ ...PAYLOAD.formula.batches.small.rows[0], grams: 0.6 }], ifra: [] },
+    } } };
+    const { container } = render(<DossierVerifier verify={async () => ({ state: 'verified', payload: both, fp: FP, yours: true })} />);
+    await pick(container, file('x'));
+    const t = container.textContent;
+    expect(VERIFY_LINES.verified).toContain('the page around it is not checked');
+    expect(t).toContain('weigh from the values below');
+    expect(t).toContain('7.00 g · 10 ml');
+    expect(t).toContain('10.00 g · 15 ml');
+    expect(t).toContain('0.60 g');
+    expect(t).toContain('CAS 54464-57-2 · neat');
+    expect(t).toContain('✓ Iso E Super · 0.0600% of 21.4%');
+  });
+
+  it('identical log lines both render', async () => {
+    const payload = { ...PAYLOAD, formula: { batches: { small: { ...PAYLOAD.formula.batches.small, log: ['same', 'same'] } } } };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = render(<DossierVerifier verify={async () => ({ state: 'verified', payload, fp: FP, yours: true })} />);
+    await pick(container, file('x'));
+    expect(container.textContent.match(/same/g)).toHaveLength(2);
+    expect(err.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
+    err.mockRestore();
+  });
 });

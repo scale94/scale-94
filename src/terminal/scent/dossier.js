@@ -139,12 +139,12 @@ function rowHtml(r) {
   return `<div class="row ${esc(r.layer)}"><div class="line"><span class="name">${esc(r.name)}</span><span class="lead" aria-hidden="true"></span><span class="grams">${esc(`${r.grams.toFixed(2)} g`)}</span></div><div class="meta">${esc(`CAS ${r.cas} · ${stockText(r.stock)}`)}</div></div>`;
 }
 
-function formulaSection(f, batchKey) {
+function formulaSection(f, batchKey, signed) {
   const b = f.batches?.[batchKey];
   const other = Object.keys(f.batches ?? {}).some((k) => k !== batchKey);
   if (!b) return '<section data-section="formula"><h2>The formula</h2><p>no batch</p></section>';
   const label = `${b.batch.grams.toFixed(2)} g · ${b.batch.vialMl} ml atomiser`;
-  const head = `<div class="batch">${esc(label)}${other ? ' · the other batch is in the signed payload' : ''}</div>`;
+  const head = `<div class="batch">${esc(label)}${other ? ` · the other batch is in the ${signed ? 'signed ' : ''}payload` : ''}</div>`;
   if (b.state !== 'ok') {
     return `<section data-section="formula"><h2>The formula</h2>${head}<p>${esc(`FORMULA INFEASIBLE AT ${b.batch.grams.toFixed(2)} g — ${b.reason}`)}</p></section>`;
   }
@@ -229,7 +229,7 @@ ${css(fonts)}
 <main>
 ${header(p, b, signature)}
 ${accord(p.formula)}
-${formulaSection(p.formula, batchKey)}
+${formulaSection(p.formula, batchKey, signature?.state === 'signed' && !!p.signer)}
 ${shaped(p.formula, batchKey)}
 ${safety()}
 ${provenance(p, signature, 'details')}

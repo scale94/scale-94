@@ -49,7 +49,7 @@ export function dossierMarkdown(payloadString, signature, batchKey = 'small') {
 
   out.push('## The formula', '');
   if (b) {
-    out.push(`${b.batch.grams.toFixed(2)} g · ${b.batch.vialMl} ml atomiser (the other batch is in the signed payload)`, '');
+    out.push(`${b.batch.grams.toFixed(2)} g · ${b.batch.vialMl} ml atomiser (the other batch is in the ${signature?.state === 'signed' && p.signer ? 'signed ' : ''}payload)`, '');
     if (b.state === 'ok') {
       for (const layer of LAYERS) {
         const rows = b.rows.filter((r) => r.layer === layer);

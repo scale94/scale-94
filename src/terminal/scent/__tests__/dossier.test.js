@@ -175,5 +175,8 @@ describe('renderDossier — bench sheet, then archive', () => {
     expect(b.querySelector('[data-section="provenance"]').textContent).toContain('UNSIGNED — compiled before the dossier was signed');
     expect(b.querySelector('[data-section="header"]').textContent).toContain('UNSIGNED');
     expect(JSON.parse(b.getElementById('dossier-signature').textContent)).toEqual({ state: 'unsigned', reason: 'legacy' });
+    // final review M3: an unsigned dossier never calls its payload signed
+    expect(b.body.textContent).not.toContain('signed payload');
+    expect(b.querySelector('[data-section="formula"]').textContent).toContain('the other batch is in the payload');
   });
 });
