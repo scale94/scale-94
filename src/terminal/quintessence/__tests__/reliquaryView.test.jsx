@@ -205,3 +205,76 @@ describe('ReliquaryView — the opened vial (scent-aether P3)', () => {
     }
   });
 });
+
+// ── scent-aether P4 Task 4: take the dossier home ──────────────────────────
+import { vi } from 'vitest';
+import { buildDossierPayload } from '../../scent/dossierPayload';
+import { compileFixtureArtifact, FIXTURE_SIGNER, REAL_CARD } from '../../scent/__tests__/accordFixture';
+import { _resetDossierFontsForTests } from '../../lib/dossierFonts';
+
+describe('ReliquaryView — the dossier export (scent-aether P4)', () => {
+  const SIG = { state: 'signed', alg: 'ML-DSA-65', sig: 'c2ln', sigBytes: 3309, pkBytes: 1952, fp: FIXTURE_SIGNER.fp };
+  let saved; let realFetch;
+  const exportBtn = (ext) => [...container.querySelectorAll('button')].find((b) => b.textContent.trim() === (ext === 'html' ? '↓ dossier .html' : '↓ .md'));
+  const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+
+  beforeEach(() => {
+    _resetDossierFontsForTests();
+    saved = [];
+    URL.createObjectURL = vi.fn((blob) => { saved.push({ blob }); return 'blob:dossier'; });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() { saved.at(-1).name = this.download; });
+    realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('offline'); });
+  });
+  afterEach(() => { globalThis.fetch = realFetch; vi.restoreAllMocks(); });
+
+  async function signedArtifact() {
+    const a = await compileFixtureArtifact();
+    return { ...a, dossierPayload: buildDossierPayload(a, REAL_CARD.name, FIXTURE_SIGNER), signature: SIG };
+  }
+
+  it('no formula, no export buttons', () => {
+    showSealed(ART(null));
+    expect(exportBtn('html')).toBeUndefined();
+    expect(exportBtn('md')).toBeUndefined();
+  });
+
+  it('the .html carries the stored payload byte for byte and the batch on screen — offline, without fonts', async () => {
+    const a = await signedArtifact();
+    showSealed(a);
+    const large = [...container.querySelectorAll('button[aria-pressed]')].find((b) => b.textContent.startsWith('10.00 g'));
+    act(() => { large.click(); });
+    await act(async () => { exportBtn('html').click(); });
+    await settle();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].name).toBe(`quintessence-${a.hash.slice(0, 8)}-10g.html`);
+    expect(saved[0].blob.type).toBe('text/html');
+    const text = await saved[0].blob.text();
+    expect(text).toContain('id="dossier-payload"');
+    expect(text).not.toContain('@font-face');
+    for (const r of a.formula.batches.large.rows) expect(text).toContain(`${r.grams.toFixed(2)} g`);
+    const block = new DOMParser().parseFromString(text, 'text/html').getElementById('dossier-payload').textContent;
+    const { canonicalJson } = await import('../../lib/canonicalJson');
+    expect(canonicalJson(JSON.parse(block))).toBe(a.dossierPayload);
+  });
+
+  it('the .md exports too', async () => {
+    showSealed(await signedArtifact());
+    await act(async () => { exportBtn('md').click(); });
+    await settle();
+    expect(saved[0].name).toMatch(/-7g\.md$/);
+    expect(saved[0].blob.type).toBe('text/markdown');
+    expect(await saved[0].blob.text()).toContain('```json dossier-payload');
+  });
+
+  it('a P3 kernel (formula, no signature) exports unsigned, naming no signer', async () => {
+    showSealed(ART(FORMULA));
+    await act(async () => { exportBtn('html').click(); });
+    await settle();
+    const text = await saved[0].blob.text();
+    expect(text).toContain('UNSIGNED — compiled before the dossier was signed');
+    const d = new DOMParser().parseFromString(text, 'text/html');
+    expect(JSON.parse(d.getElementById('dossier-payload').textContent).signer).toBeNull();
+  });
+});

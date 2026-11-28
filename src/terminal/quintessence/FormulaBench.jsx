@@ -40,7 +40,7 @@ function Section({ title, children }) {
   );
 }
 
-export default function FormulaBench({ formula }) {
+export default function FormulaBench({ formula, onExport = null }) {
   const names = Object.keys(formula.batches);
   const [pick, setPick] = useState(names.includes('small') ? 'small' : names[0]);
   const b = formula.batches[pick];
@@ -56,18 +56,34 @@ export default function FormulaBench({ formula }) {
         <div className="tracking-[0.2em] uppercase" style={{ color: ASH }}>FORMULA · {formula.modulators.element}</div>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="batch">
-        {names.map((n) => {
-          const bb = formula.batches[n];
-          const on = n === pick;
-          return (
-            <button key={n} type="button" aria-pressed={on ? 'true' : 'false'} onClick={() => setPick(n)}
-              className="border px-3 py-1 text-[10px] tracking-[0.15em]"
-              style={{ color: on ? PRIMARY : MUTED, borderColor: on ? ASH : '#3f3f46' }}>
-              {batchLabel(bb.batch)}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="batch">
+          {names.map((n) => {
+            const bb = formula.batches[n];
+            const on = n === pick;
+            return (
+              <button key={n} type="button" aria-pressed={on ? 'true' : 'false'} onClick={() => setPick(n)}
+                className="border px-3 py-1 text-[10px] tracking-[0.15em]"
+                style={{ color: on ? PRIMARY : MUTED, borderColor: on ? ASH : '#3f3f46' }}>
+                {batchLabel(bb.batch)}
+              </button>
+            );
+          })}
+        </div>
+        {onExport && (
+          <>
+            <button type="button" onClick={() => onExport(pick, 'html')}
+              className="border px-3 py-1 text-[10px] tracking-[0.15em] ml-auto"
+              style={{ color: ASH, borderColor: '#3f3f46' }}>
+              ↓ dossier .html
             </button>
-          );
-        })}
+            <button type="button" onClick={() => onExport(pick, 'md')}
+              className="border px-3 py-1 text-[10px] tracking-[0.15em]"
+              style={{ color: MUTED, borderColor: '#3f3f46' }}>
+              ↓ .md
+            </button>
+          </>
+        )}
       </div>
 
       {b.state !== 'ok' ? (

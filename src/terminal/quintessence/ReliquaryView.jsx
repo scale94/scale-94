@@ -10,6 +10,7 @@ import { loadSealedArtifact } from './sealedArtifact';
 import { ownerOf } from './taxonomyRegistry';
 import { trendToPressure } from './engineWitness';
 import FormulaBench from './FormulaBench';
+import { buildDossierExport, saveFile } from '../lib/dossierExport';
 
 const MONUMENT_CSS = `
 /* ── Monument pattern (Fade-Doctrine compliant) ──────────────────────
@@ -61,6 +62,7 @@ const slot = (id, label, filled, preview) => ({ id, label, filled, preview });
 export default function ReliquaryView() {
   const [, force] = useReducer(x => x + 1, 0);
   const [copied, setCopied] = useState(false);
+  const [exportFail, setExportFail] = useState(false);
   const copyTimer = useRef(null);
   // Deferred re-render: bus/spine events may fire during another component's
   // render (e.g. an emit inside a state updater) — a microtask keeps our
@@ -81,6 +83,11 @@ export default function ReliquaryView() {
       }
       catch (_) { /* clipboard denied — the pre below remains selectable */ }
     };
+    // Take the dossier home (P4 Task 4): the payload stored at ignite, byte for byte.
+    const exportDossier = async (batchKey, ext) => {
+      try { saveFile(await buildDossierExport(artifact, batchKey, ext)); setExportFail(false); }
+      catch (e) { console.warn('[AETHER] the dossier could not be written:', e?.message ?? e); setExportFail(true); }
+    };
     return (
       <div className="max-w-5xl mx-auto mt-8" data-testid="reliquary-sealed">
         <style>{MONUMENT_CSS}</style>
@@ -96,8 +103,13 @@ export default function ReliquaryView() {
         {/* The opened vial (scent-aether P3): a kernel compiled before the
             feature has no formula, and says so — an empty house, not an error. */}
         {artifact.formula
-          ? <FormulaBench formula={artifact.formula} />
+          ? <FormulaBench formula={artifact.formula} onExport={exportDossier} />
           : <div className="font-mono text-[10px] text-zinc-600 mb-4">{'// sealed before the aether'}</div>}
+        {exportFail && (
+          <div role="status" className="font-mono text-[10px] text-rose-300/80 tracking-[0.2em] uppercase mb-3">
+            THE DOSSIER COULD NOT BE WRITTEN — the vial below is unchanged
+          </div>
+        )}
         <button type="button" onClick={copyVial}
           className="mb-4 border border-amber-400/60 text-amber-200 font-mono text-[10px] tracking-[0.3em] uppercase px-4 py-2 hover:bg-amber-950/30">
           {copied ? '◈ vial copied' : 'copy the vial →'}
