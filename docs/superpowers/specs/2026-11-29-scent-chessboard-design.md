@@ -1,0 +1,300 @@
+# /SCENT chess board — design
+
+Branch `feature/scent-chessboard` (from `e095b846`). Source research: *Perfumery Chess
+Architecture for /SCENT* (author's Deep Research document, kept outside the repo).
+This doc records what we take from it, what we change, and why.
+
+## 1. Intent
+
+/SCENT already turns a collision into a sealed, weighable, IFRA-checked formula. That
+formula is honest but often unwearable, and some collisions never produce a formula at
+all. The chess board makes the formula a composed structure: the collision's geometry
+picks the *line* (a sculpted, a serviceable or a high-contrast composition), the card's
+notes stay the pieces, and the physical rules (IFRA Cat 4, the 0.05 g floor, the bands,
+the strength tolerance, the vial) stay the rules of the board. Phase 2 makes the
+collider's 81 nodes read as today's artwork rather than early-stage filler.
+
+## 2. What the current engine does (measured 2026-11-28)
+
+Every card the collider can reach (all ordered domain pairs × 8 dominant families ×
+novelty {0.3, 0.7} × animalic {0.2, 0.6} × polarity {0.4, 0.8} → 1,584 unique cards),
+× 4 elements × 2 batches = 12,672 formulas, salt fixed, no /SOL or /CHAOS reading:
+
+| Finding | Count |
+|---|---|
+| FormulaInfeasible | 817 (6.4 %) |
+| · accord has no top row | 256 |
+| · eugenol heart cap, no uncapped heart row | 177 |
+| · citral standard binds every top row | 170 |
+| · accord has no heart row | 88 |
+| · every top row dropped | 69 |
+| · overfill (cis-3-hexenol / decanal / galbanum dilute rows) | 51 |
+| · cashmeran base cap | 6 |
+| Compiled formulas with ≥ 1 material over the research soft cap | 11,785 of 11,855 (99.4 %) |
+| Compiled formulas with transparent carriers (T1) < 22 % of concentrate | 7,403 (62 %) |
+| Element runs where the 7 g and 10 g bottles hold different materials | 3,507 of 6,336 (55 %) |
+
+Root causes:
+
+1. **IFRA routing freezes the wrong rows.** `applyIfraCaps` freezes every member of a
+   broken standard and hands the excess only to rows *outside* it. Bergamot carries a
+   trace of citral, so it is frozen with a large headroom unused. Clove Bud (80 %
+   eugenol) has no other heart row at all.
+2. **The card's layer is not the row's layer.** A row lives in its material's kit layer.
+   A top note whose materials are heart/base (Orris Root, Castoreum Tincture…) leaves
+   the top empty.
+3. **Drop redistribution is proportional**, so a dropped carrier's mass lands on the
+   potent rows of its layer (the ×PROUST failure).
+4. **Every part weighs the same.** Indole at 10 % of a note is 10 % of that note's mass.
+5. **7 g and 10 g settle independently**, so the floor drops different rows.
+
+## 3. Goals, non-goals, anti-goals
+
+Goals (Phase 1)
+
+- G1 No dead-ends: every reachable card compiles at every element and batch. A
+  `FormulaInfeasible` is thrown only when a hard constraint genuinely cannot be met
+  after every permitted repair (we expect none in the sweep; any that remain are named
+  in the test and inspected).
+- G2 Anti-mud: per-material compounding ceilings, a shout budget, one primary per
+  acoustic register, a transparent-space floor, a two-material base.
+- G3 Geometry chooses the regime (Grandmaster / Middlegame / Avant-Garde).
+- G4 The 7 g and 10 g bottles of one accord hold the same materials.
+- G5 Every repair is a line in "What shaped it".
+- G6 The dossier never prints `0%` for a material that is in the bottle.
+
+Non-goals
+
+- New materials. (New *stocks* are in scope — see 5.0.)
+- Rewriting `NOTE_MATERIALS`. It is author-approved (2026-11-27) and "the accord, as the
+  card dreamed it" must stay literal. Impact scaling happens in the engine, so editing
+  the stand-in ratios as the research suggests would damp them twice.
+- IFRA 52nd Amendment migration, bench/colour-drift notes, exhibition hygiene.
+- Rust kernels (`latent_collider.rs` included) and the kernel tab.
+
+Anti-goals (a change that does any of these fails even if tests pass)
+
+- Exceeding an IFRA Cat 4 limit (own or summed by standard), weighing under 0.05 g, a
+  layer outside its band, strength outside ±0.5 pt, an overfilled vial.
+- Dressing heuristics as measurement: impact weights, ceilings and templates are
+  labelled *compounding heuristic (perfumery judgement)* in source and log. No odour
+  units, ODT numbers, hours of longevity or sillage claims.
+- A bottle that is mostly a stock formula. The card's materials keep their identity.
+- Retail perfume names anywhere a visitor reads. Archetype names only (Neo-Chypre,
+  Classical Amber, Aldehydic Floral, Green Leather, Solar Marine, Woody-Musk, Narcotic
+  Floral, Sacred Resin).
+- Faking a formula to fill a slot.
+
+## 4. Approaches considered (Grandmaster regime)
+
+| | What it does | Trade-off |
+|---|---|---|
+| A. Snap at α 0.80 (research) | Blend 80 % skeleton + 20 % damped card | Polished, but 15–25 % of bottles become one of eight stock formulas; the card barely matters; the dossier's "as the card dreamed it" stops describing the bottle |
+| **B. Skeleton as template (chosen)** | Skeleton supplies the layer split, the per-tier mass budget per layer and the carrier choice; the card's own materials fill the tiers | Each bottle stays the visitor's; structure is borrowed, identity is not |
+| C. Partial snap | Snap only skeleton materials the card already holds | Fragile: most cards share 1–3 materials with any skeleton |
+
+Author chose **B** (2026-11-29).
+
+## 5. Phase 1 design
+
+### 5.0 Bench: the dilution ladder (author ruling 2026-11-29)
+
+The author will make 1 % ethanol stocks of the six 10 %-only liquids (decanal,
+galbanum_oil, cis_3_hexenol, floralozone, gamma_undecalactone, eugenol) and a 2 %
+coumarin stock. `materials.js` gains `0.01` on those six and `0.02` on coumarin (57 → 64
+bottles); each `stockBasis` says the stock is an author bench dilution, and coumarin's
+cites the NIST ThermoML solubility already in its sources (≈ 2.2 % w/w at 5 °C) so 2 %
+is under saturation at a cold bench. No other stock changes (ambrox/cashmeran 10 % need
+a supplier CoA first). With these, a 0.05 g weighing at AIR 7 g is 0.18 % of
+concentrate for the six liquids, under all six ceilings, so DAMP OUT (5.4) becomes rare
+rather than routine (it can still fire for a muted secondary at 0.3 × ceiling, e.g.
+indole at AIR).
+
+### 5.1 New pure data: `src/terminal/scent/compoundingProfile.js`
+
+- `IMPACT_PROFILES[materialId] = { tier: 1..5, impactWeight, softCapConcPct, register|null }`
+  for all 38 kit materials, from research §1.3. Comment block: compounding heuristic.
+  `register` for T4/T5 only: `green` (galbanum, cis-3-hexenol, methyl octine carbonate),
+  `marine` (calone, floralozone), `narcotic` (indole, ylang, γ-undecalactone),
+  `phenolic` (isobutyl quinoline, eugenol), `radiant` (decanal, citral, javanol).
+  Cashmeran / evernyl are T4 with no register.
+- `CARRIERS = { top: ['bergamot_oil'], heart: ['hedione', 'phenylethyl_alcohol'],
+  base: ['iso_e_super', 'ethylene_brassylate', 'cedarwood_atlas_oil'] }` — the only rows
+  the engine may add or route mass to.
+- `GRANDMASTER_SKELETONS`: the eight research skeletons as `{ id, name, split,
+  rows: [{ materialId, pct, role: 'spine'|'bridge'|'accent' }] }`.
+- `REGIMES`: per-regime parameters (table in 5.3). Test: every kit id has a profile,
+  every profile id is in the kit, every carrier is T1/T2 in its own layer, every skeleton
+  sums to 100 and has its split inside the bands.
+
+### 5.2 Geometry reaches the engine
+
+- At crystallize, `LatentCollider` passes `geometry = { cosTheta, novelty, coherence,
+  viability, vClass, path }` with the card; `buildBaseAccord` copies it to
+  `baseAccord.geometry` (seal accepts any object; no envelope change).
+- `cosTheta` used for the regime is the **sphere-feature cosine** (`parsed.sphereSim`,
+  from `analyzeFullEdge`), which the collider computes the same way for every pair.
+  Why not the research's four-metric rule: on domains 32–80 the collider sets
+  coherence = cos θ, novelty = 1 − cos θ, viability ≡ 0.5, so "coherence ≥ 0.68 ∧ cos θ ≤
+  0.78 ∧ novelty ≥ 0.35" can never hold; domains 0–31 come from WASM on a different,
+  open-ended viability scale. The other three are kept in the sealed geometry and named
+  in the ARCHITECTURE line, but they do not vote.
+- `resolveArchitecture(geometry)`: two thresholds on cos θ, chosen from the measured
+  distribution over all 3,240 unordered pairs so the shares land near Avant-Garde
+  15–20 % (lowest cos θ), Grandmaster 15–25 % (the productive-tension band), Middlegame
+  the rest (including near-identity collisions). Thresholds are constants; a test pins
+  the shares. Missing or malformed geometry (every accord sealed before this branch) →
+  MIDDLEGAME, logged as such.
+
+### 5.3 Regime parameters (compounding heuristics)
+
+| | Grandmaster | Middlegame | Avant-Garde |
+|---|---|---|---|
+| Ceiling factor on `softCapConcPct` | 1.0 | 1.0 | 1.0, one hero up to 2.0 |
+| Non-hero T4/T5 | — | — | damped to 0.5 × ceiling |
+| Max T4/T5 materials (total / per layer) | 4 / 2 | 3 / 2 | hero + 2 |
+| Register rule | 1 primary + 1 muted (≤ 0.3 × ceiling) | same | hero's register: hero only |
+| T1 transparent floor (% of concentrate) | template's T1 share, ≥ 31 (≥ 24 if balsamic resinoids ≥ 20) | 28 | 22 |
+| Layer split | template split, clamped to bands | from the card (as today) | from the card |
+
+Hero = the card's T4/T5 material with the largest raw parts (ties: first row).
+
+### 5.4 Pipeline (formulaEngine.js stays pure; existing steps kept where named)
+
+```
+joinAccord
+→ resolveArchitecture(baseAccord.geometry)                       [new]
+→ aggregateWithImpact: parts / impactWeight                      [new, all regimes]
+→ composeRegime: prune T4/T5 over the count/register rules       [new]
+     (lowest damped parts pruned first, logged PRUNE);
+     Grandmaster: pick template (affinity = Σ min(card share, skeleton share), ties by
+     skeleton order), re-weight each layer's tiers to the template's tier budget; a tier
+     the card lacks in a layer goes to that template's carriers (only CARRIERS)
+→ fillEmptyLayers + base diversity: an empty layer gets its first carrier; a base with
+     < 2 materials gets iso_e_super / cedarwood_atlas_oil  (SCAFFOLD)        [new]
+→ projectToBands (or template split) → applySolTilt → applyChaos → neatGramsByRow
+→ clampToCeilings: each row ≤ ceiling × factor (% of concentrate); excess to the
+     layer's carriers by headroom; then raise T1 to the floor by taking from the
+     layer's non-carrier rows proportionally (never from a T4/T5 hero below its
+     own dose)                                                   [new, logged DAMP/SPACE]
+→ settle with two fixes:
+     · IFRA routing: water-fill the excess onto rows of the same layer in order of
+       headroom across every limit each row belongs to, carriers first, never onto
+       T4/T5; a row in the same standard may take mass while that standard holds.
+       No taker with headroom → add a carrier. Only if every carrier is bound too →
+       FormulaInfeasible (named).
+     · Drop routing: a dropped row's mass goes to the layer's carriers by headroom,
+       never to T4/T5. A T4/T5 row whose smallest weighable dose (0.05 g × weakest
+       stock) exceeds its ceiling × factor is dropped before settling, logged
+       DAMP OUT. Layer emptied → carrier added.
+→ roundWeighed → ifraStepDown → bandRepair → snapToNeatFloor (unchanged)
+→ assemble
+```
+
+Batch lock (G4): `buildAccordFormula` compiles the 7 g batch first and passes its final
+material set (including added carriers) to the 10 g compile as `lockMaterials`; the
+10 g compile uses exactly those rows. A 10 g row can only weigh more than its 7 g twin,
+so the floor cannot drop it. If the 7 g batch is infeasible, the 10 g compiles unlocked.
+
+### 5.5 Log ("What shaped it")
+
+Existing invariant kept: one line each for ELEMENT, /SOL, /LUNAR, /CHAOS, in that order.
+After them, new lines in pipeline order, plain words:
+
+- `ARCHITECTURE GRANDMASTER · Neo-Chypre template · cos θ 0.58 (novelty 0.42 · coherence 0.58)`
+  / `ARCHITECTURE MIDDLEGAME · geometry not sealed with this accord`
+- `PRUNE Calone · a second marine voice — the register keeps Floralozone`
+- `SCAFFOLD Bergamot carries the top — the card held no top material`
+- `DAMP Indole held at 0.40% of concentrate (compounding ceiling) → excess to Hedione`
+- `DAMP OUT Decanal · its smallest weighable dose is over its ceiling at AIR`
+- `SPACE Hedione raised to keep 28% transparent space`
+- `ROUTE IFRA Citral total held → excess to Bergamot`
+- existing SNAP / IFRA step-down / DROP lines (DROP now names its heir)
+
+### 5.6 Dossier
+
+`dossier.js` (and the Markdown export): note-interpretation shares print `toFixed(0)`
+at ≥ 5 %, one decimal under 5 %, two under 1 %, `<0.01%` below that. Never `0%` for a
+non-zero share.
+
+### 5.7 Tests (RED first)
+
+1. **Coverage sweep** (`formulaChessboard.test.js`): the 1,584 reachable cards × 4
+   elements × 2 batches × the three regimes (forced via geometry) → zero
+   FormulaInfeasible; every formula holds bands, strength, floor, IFRA by standard, fill.
+2. Named regressions: Clove Bud heart (eugenol), Lemon Verbena + Cardamom top at FIRE
+   (citral standard), Orris Root as the only top note (empty top), Aldehydes + Calone
+   top at AIR (all-T5 top), ×PROUST's six notes at WATER (no T5 over ceiling, T1 ≥ 28 %).
+3. Anti-mud properties per regime: ceilings (hero ≤ 2×), T1 floor, ≤ 1 primary per
+   register, T4/T5 counts, base ≥ 2 materials.
+4. 7 g / 10 g identical material sets for every swept accord.
+5. `resolveArchitecture`: thresholds, regime shares over all pairs, missing geometry →
+   MIDDLEGAME; `buildBaseAccord` carries geometry; seal/open round-trips it.
+6. Log honesty: every added, damped, pruned, routed or dropped row has its line.
+7. Skeleton data sanity: each skeleton compiled as a literal accord (Middlegame off,
+   damping off) at WATER/EARTH/FIRE × both batches: 0 drops, IFRA ok. If a research
+   claim fails, we fix the data and record it here.
+8. Dossier formatting: methyl octine carbonate at 0.37 % prints `0.37%`.
+9. Existing suites stay green, updated only where they pin behaviour this design
+   changes on purpose (log length, proportional redistribution); each such edit is
+   named in its commit.
+
+## 6. Phase 2 design — collider grid
+
+Constraints: ids and array positions never change (`DOMAIN_SPHERE_MAP` is positional,
+and sealed accords carry the domain pair by name). Hues of replaced nodes are kept so
+card generation for every other pair is unchanged. Domains 0–31 are computed by the
+Rust `latent_collider.rs`, which stays: their names stay as Rust has them; only their
+sphere-node mapping (JS) may change. A test asserts every WASM-routed domain's JS name
+equals its Rust name.
+
+Block I rework is **sphere-map only** (author ruling 2026-11-29): the 16 Rust names
+stay, only their sphere-node mappings change.
+
+### 6.1 Necromantic purge (collider only)
+
+- #65 `Necromantic Engine Synthesis` → **`Sokushinbutsu Entropic Stasis`** (`SOKU`),
+  sphere node `sokushinbutsu` (already in the fish-scale cluster).
+- Sphere mappings off `necromantic`: #15 RIFT → `gaia_feedback`; #17 Li → `redox`;
+  #80 Pluto → `liminality` (name kept; Block VII preserved).
+- A test: no collider domain maps to `necromantic` or `necro_engine`, no name contains
+  "necro".
+
+### 6.2 Block II — Mercury
+
+`Mercury Phase Boundary` (#26) keeps its Rust name, which already matches the /MERCURY
+planet (liquid at room temperature, crust ⇄ melt). Its sphere node moves from
+`feigenbaum` (the /CHAOS cascade, unrelated) to `phase_diagram`. Block VII's ☿ stays.
+
+### 6.3 Proposed node changes (author edits this table before build)
+
+| id | now | proposal | why |
+|---|---|---|---|
+| 4 MYCEL | → `strangler` | → `mycorrhizal` | mapping lies about the node |
+| 11 BAUDRL | → `pragmatic` | → `simulacra` | same |
+| 13 SEMIO | → `soma_kernel` | → `peirce_sign` | same |
+| 32 KANT | Kantian Categorical Imperative | **Phenomenology of the Witness** → `phenomenal` | two Kants (V has the Sublime); the witness is the site's observer |
+| 36 TOPOS | Grothendieck Topos Theory | **Hyperbolic Horizon Geometry** → `hyperbolic` | /ACCRETION's field |
+| 38 BAYES | Bayesian Inference Engine | **Lattice Sieve Hardness** → `lattice_sieve` | /CRYPTOGRAPHY's ML-KEM / ML-DSA |
+| 39 LORENZ | Lorenz Strange Attractor | **Ergodic Ocean Mixing** → `ergodic` | /LEDGER's advection ocean; /CHAOS already has FEIGEN |
+| 43 CRISPR | CRISPR Gene Editing Cascade | **Volatility Ladder** → `volatility` | the board's top/heart/base physics |
+| 44 MORPH | Morphogen Gradient Formation | **Photochemical Rest Drift** → `photochem` | /LUNAR's dark rest window |
+| 53 SLLGE | Sillage Projection Model | **Negative Space Composition** → `negative_space` | the engine makes no sillage claims; negative space is what it now builds |
+| 54 TDA | Persistent Homology TDA | **Drydown Arc** → `drydown` | ties to the bottle's evolution |
+| 57 OMEGA | Omega Collider Integration | **Accord Seal Witness** → `accord_theory`? | self-referential filler; open — author's word |
+| 67 MOIRÉ | Moiré Flat Band Emergence | **Levamisole Cut Exploit** → `levamisole` | duplicates Block I GRAPHN; the cut sharpens the purity doctrine |
+| 66 TYLER | Tyler Monarch Fight Club | open — author's call | |
+
+Everything not listed is kept as is. Block VII is untouched apart from #80's sphere node.
+
+### 6.4 Phase 2 tests
+
+Names unique, shorts unique, ids contiguous 0–80, every sphere node exists in
+`nodeFeatures`, WASM-name parity with Rust, no necromantic mapping, parity snapshot
+updated deliberately, perfume cards for unchanged pairs unchanged.
+
+## 7. Left to the builder
+
+Exact cos θ thresholds (from the measured distribution), affinity formula details, the
+order of carriers within a layer when several have headroom, and log wording within
+the patterns above. Each is recorded in the plan when made.
