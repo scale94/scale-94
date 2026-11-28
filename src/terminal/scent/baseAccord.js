@@ -38,6 +38,10 @@ export function buildBaseAccord(card, noteMaterials, kit) {
   }
 
   const rows = [...sums].map(([materialId, parts]) => ({ materialId, parts }));
+  // The collision's sealed geometry rides with the accord (chess board §5.2);
+  // an old card has none and the shape is unchanged.
+  const g = card.geometry;
+  if (g && typeof g === 'object' && !Array.isArray(g)) return { rows, notes, geometry: g };
   return { rows, notes };
 }
 
