@@ -59,6 +59,12 @@ describe('dossierPayload — the canonical signed payload (P4 ruling 1)', () => 
     expect(r.payload.name).toBe(REAL_CARD.name);
   });
 
+  it('a legacy payload names no signer: signer null parses (P4 ruling 6)', () => {
+    const s = buildDossierPayload(artifact, REAL_CARD.name, null);
+    expect(JSON.parse(s).signer).toBeNull();
+    expect(parseDossierPayload(s).ok).toBe(true);
+  });
+
   it('rejects what is not a v1 dossier payload', () => {
     const good = JSON.parse(buildDossierPayload(artifact, REAL_CARD.name, FIXTURE_SIGNER));
     const bad = [

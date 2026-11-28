@@ -37,7 +37,8 @@ export function buildDossierPayload(artifact, cardName, signer) {
     },
     formula: artifact.formula,
     source: artifact.source,
-    signer: { alg: 'ML-DSA-65', pk: signer.pk, ek: signer.ek, fp: signer.fp },
+    // A legacy (pre-P4) artifact exports unsigned and names no signer (ruling 6).
+    signer: signer ? { alg: 'ML-DSA-65', pk: signer.pk, ek: signer.ek, fp: signer.fp } : null,
   });
 }
 
@@ -64,8 +65,8 @@ export function parseDossierPayload(str) {
   try { p = JSON.parse(str); } catch (_) { return malformed; }
   if (!isObj(p) || p.v !== DOSSIER_V || p.kind !== DOSSIER_KIND) return malformed;
   const s = p.signer;
-  if (!isObj(s) || s.alg !== 'ML-DSA-65' || !isB64(s.pk) || !isB64(s.ek)) return malformed;
-  if (typeof s.fp !== 'string' || !/^[0-9a-f]{32}$/.test(s.fp)) return malformed;
+  if (s !== null && (!isObj(s) || s.alg !== 'ML-DSA-65' || !isB64(s.pk) || !isB64(s.ek))) return malformed;
+  if (s !== null && (typeof s.fp !== 'string' || !/^[0-9a-f]{32}$/.test(s.fp))) return malformed;
   if (!isObj(p.formula) || typeof p.source !== 'string' || !isObj(p.build)) return malformed;
   return { ok: true, payload: p };
 }
