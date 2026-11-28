@@ -5,6 +5,7 @@ import { emit as emitObs } from '../../observatory/observatoryBus';
 import { notifyCrypto } from '../quintessence/observerStore';
 import { createCryptoEyeFeed, feedCryptoEye, pokeCryptoEye } from './cryptoEye';
 import IdentityPanel from './cryptography/IdentityPanel';
+import DossierVerifier from './cryptography/DossierVerifier';
 
 // ── Hex rain characters ──────────────────────────────────────────────────────
 const HEX_CHARS = '0123456789ABCDEF'.split('');
@@ -1427,6 +1428,8 @@ function LockedPhase({ onInitiateEnclave }) {
       {/* ── Identity — one post-quantum identity per visitor (scent-aether P2) ── */}
       <div className="mt-8 border-t border-orange-900/20 pt-8">
         <IdentityPanel />
+        {/* scent-aether P4: a dossier carries its signer key; this proves it unchanged */}
+        <DossierVerifier />
       </div>
 
       {/* ── File Vault — full width below the two-column grid ── */}
