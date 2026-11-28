@@ -4,7 +4,7 @@ import { NOTE_MATERIALS, NOTE_RATIONALE } from '../noteInterpretation';
 import { isValidCas } from '../casCheck';
 import { PERF_NOTES } from '../../collider/perfumeCard';
 
-const STOCK_LADDER = [1.0, 0.5, 0.1, 0.01, 0.001];
+const STOCK_LADDER = [1.0, 0.5, 0.1, 0.02, 0.01, 0.001];
 const isUrl = (u) => typeof u === 'string' && /^https:\/\/\S+$/.test(u);
 const isDate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const cited = (s) => !!(s && s.name && isUrl(s.url) && isDate(s.accessed));
@@ -110,7 +110,8 @@ describe('sign-off rulings (2026-11-27) are in the table', () => {
 
   it('D: solids carry a crystal (neat) stock; coumarin, ambrox and cashmeran stop at 1%', () => {
     for (const m of MATERIALS.filter((x) => x.physicalState === 'solid')) expect(m.stocks[0], m.id).toBe(1);
-    for (const id of ['coumarin', 'ambrox', 'cashmeran']) expect(byId(id).stocks, id).toEqual([1, 0.01]);
+    for (const id of ['ambrox', 'cashmeran']) expect(byId(id).stocks, id).toEqual([1, 0.01]);
+    expect(byId('coumarin').stocks).toEqual([1, 0.02, 0.01]); // 2% bench dilution, chess board spec 5.0
   });
 
   it('A: the six naturals carry the peroxide-value purchase spec', () => {

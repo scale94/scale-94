@@ -222,11 +222,12 @@ export const MATERIALS = deepFreeze([
     "role": "waxy orange-peel aldehyde; the 'Aldehydes' note",
     "physicalState": "liquid",
     "stocks": [
-      0.1
+      0.1,
+      0.01
     ],
     "ifraCat4MaxPct": null,
     "ifraCat4MaxPctBasis": "unrestricted",
-    "stockBasis": "high-impact material: 10% stock (locked decision 9). Classing it high-impact is a perfumery judgement, not a cited value.",
+    "stockBasis": "high-impact material: 10% stock (locked decision 9). Classing it high-impact is a perfumery judgement, not a cited value. Plus a 1% stock: an author bench dilution (2026-11-29), so a 0.05 g weighing stays under the concentrate ceiling.",
     "ifraConstituents": [],
     "flags": [],
     "sources": {
@@ -302,11 +303,12 @@ export const MATERIALS = deepFreeze([
     "role": "ozonic, airy-green; the stand-in for 'Ozone'",
     "physicalState": "liquid",
     "stocks": [
-      0.1
+      0.1,
+      0.01
     ],
     "ifraCat4MaxPct": null,
     "ifraCat4MaxPctBasis": "unrestricted",
-    "stockBasis": "high-impact: 10% (perfumery judgement).",
+    "stockBasis": "high-impact: 10% (perfumery judgement). Plus a 1% stock: an author bench dilution (2026-11-29), so a 0.05 g weighing stays under the concentrate ceiling.",
     "ifraConstituents": [],
     "flags": [
       "Not the same substance as p-Ethylbenzaldehyde (CAS 4748-78-1, restricted, STD 034). Physical state 'liquid' is assumed, not sourced; it does not matter for the table because no solubility is required for liquids, but confirm with the supplier sheet."
@@ -426,11 +428,12 @@ export const MATERIALS = deepFreeze([
     "role": "sharp green resin; violet-leaf and vert accents",
     "physicalState": "liquid",
     "stocks": [
-      0.1
+      0.1,
+      0.01
     ],
     "ifraCat4MaxPct": null,
     "ifraCat4MaxPctBasis": "unrestricted (constituent-derived ceiling 2400%, not binding)",
-    "stockBasis": "high-impact: 10% (perfumery judgement).",
+    "stockBasis": "high-impact: 10% (perfumery judgement). Plus a 1% stock: an author bench dilution (2026-11-29), so a 0.05 g weighing stays under the concentrate ceiling.",
     "ifraConstituents": [
       {
         "cas": "106-02-5",
@@ -471,11 +474,12 @@ export const MATERIALS = deepFreeze([
     "role": "cut grass; green tea, cucumber, dew",
     "physicalState": "liquid",
     "stocks": [
-      0.1
+      0.1,
+      0.01
     ],
     "ifraCat4MaxPct": null,
     "ifraCat4MaxPctBasis": "unrestricted",
-    "stockBasis": "high-impact: 10% (perfumery judgement).",
+    "stockBasis": "high-impact: 10% (perfumery judgement). Plus a 1% stock: an author bench dilution (2026-11-29), so a 0.05 g weighing stays under the concentrate ceiling.",
     "ifraConstituents": [],
     "flags": [
       "52nd Amendment adds standards for the related esters cis-3-hexenyl acetate/propionate/salicylate, not for the alcohol itself."
@@ -775,11 +779,12 @@ export const MATERIALS = deepFreeze([
     "role": "creamy peach skin; peach blossom, osmanthus, gardenia",
     "physicalState": "liquid",
     "stocks": [
-      0.1
+      0.1,
+      0.01
     ],
     "ifraCat4MaxPct": null,
     "ifraCat4MaxPctBasis": "unrestricted",
-    "stockBasis": "high-impact: 10% (perfumery judgement).",
+    "stockBasis": "high-impact: 10% (perfumery judgement). Plus a 1% stock: an author bench dilution (2026-11-29), so a 0.05 g weighing stays under the concentrate ceiling.",
     "ifraConstituents": [],
     "flags": [],
     "sources": {
@@ -836,11 +841,12 @@ export const MATERIALS = deepFreeze([
     "role": "clove-carnation spice",
     "physicalState": "liquid",
     "stocks": [
-      0.1
+      0.1,
+      0.01
     ],
     "ifraCat4MaxPct": 2.5,
     "ifraCat4MaxPctBasis": "own standard",
-    "stockBasis": "high-impact: 10% (perfumery judgement).",
+    "stockBasis": "high-impact: 10% (perfumery judgement). Plus a 1% stock: an author bench dilution (2026-11-29), so a 0.05 g weighing stays under the concentrate ceiling.",
     "ifraConstituents": [],
     "flags": [
       "Also contributed by the ylang row (0.34%): sum eugenol across rows against 2.5%."
@@ -1402,11 +1408,12 @@ export const MATERIALS = deepFreeze([
     },
     "stocks": [
       1,
+      0.02,
       0.01
     ],
     "ifraCat4MaxPct": 1.5,
     "ifraCat4MaxPctBasis": "own standard",
-    "stockBasis": "solid: weighed directly as crystals (stock 1.0) when the dose is ≥ 0.05 g on the 0.01 g scale; a 1% ethanol stock below that. No 10% stock: measured saturation is 9.8% w/w at 20 °C and 3.4% at 10 °C.",
+    "stockBasis": "solid: weighed directly as crystals (stock 1.0) when the dose is ≥ 0.05 g on the 0.01 g scale; a 1% ethanol stock below that. No 10% stock: measured saturation is 9.8% w/w at 20 °C and 3.4% at 10 °C. Plus a 2% stock: an author bench dilution (2026-11-29), under the ≈ 2.2% w/w saturation at 5 °C from the cited Huang et al. 2015 data (NIST ThermoML, see solubility).",
     "solubility": {
       "ethanol": "Measured in pure ethanol: mole fraction 0.007102 at 278.15 K, 0.01096 at 283.15 K, 0.03308 at 293.15 K (Huang et al., Fluid Phase Equilib. 2015, 394, 148-155, via NIST ThermoML) = about 2.2% w/w at 5 °C, 3.4% at 10 °C, 9.8% at 20 °C (converted with M = 146.14 and 46.07 g/mol). A 10% stock would crystallise below about 20 °C; the 1% stock stays dissolved down to 5 °C. CRC: \"Soluble in ethanol\".",
       "supports10pctStock": false,

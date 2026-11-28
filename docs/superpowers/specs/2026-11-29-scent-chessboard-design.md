@@ -234,6 +234,9 @@ non-zero share.
 7. Skeleton data sanity: each skeleton compiled as a literal accord (Middlegame off,
    damping off) at WATER/EARTH/FIRE × both batches: 0 drops, IFRA ok. If a research
    claim fails, we fix the data and record it here.
+   Recorded: Aldehydic Floral dropped benzyl_acetate at WATER / 7 g (7.0 % x 0.70 g =
+   0.049 g, under the 0.05 g floor on its neat-only stock); fixed by benzyl_acetate
+   7.0 -> 7.2 and citronellol 7.5 -> 7.3 (heart total unchanged).
 8. Dossier formatting: methyl octine carbonate at 0.37 % prints `0.37%`.
 9. Existing suites stay green, updated only where they pin behaviour this design
    changes on purpose (log length, proportional redistribution); each such edit is
