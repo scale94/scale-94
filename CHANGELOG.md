@@ -159,6 +159,28 @@ The reveal paints the formula over the ciphertext that held it. Under a header n
 
 ---
 
+## Layer 9.9.9 — SCENT: The Dossier Leaves the Altar
+
+### Crystallize Condenses out of the Crosshair
+
+When a collision settles into RESULT, `◈ CRYSTALLIZE` now appears at the chamber's centre crosshair. Four 1 px corner brackets open out from the crosshair's own reach over 300 ms, and the label resolves along the horizontal hairline. The reticle is fuchsia, the crosshair's colour, and never gold; on hover the corners pull 2 px inward. Clicking it shows `SEALING…`, then `✓ SEALED · FP xxxx xxxx`, in the same fingerprint format as the card. The bottom button shares the same state, and re-crystallizing happens only from there. The reticle is an overlay, so nothing on the page moves. A seal that finishes after RESET no longer reaches the screen, and seals run in click order, so the spine always ends on the newest accord. With reduced motion, everything appears at once.
+
+### Signed at Ignite
+
+When the compile opens the accord, the altar now also signs it. ML-DSA-65 (FIPS 204), the visitor's own key, signs a canonical payload: the formula with both batches and every note → material mapping, the envelope it came from, the modulation log, the build, and the kernel source. The signature is computed over `"scale94 quintessence dossier v1\n"` followed by the payload. The bridge checks its own signature before keeping it, then wipes the secret key. The reveal gains a `✓ SIGNED · ML-DSA-65 · 3309 B · FP …` line, sized from the bytes that were actually produced. A signature that cannot be made is named (`UNSIGNED — …`) and never stops the formula from sealing. The exact signed text is stored with the kernel, so exporting it later never needs the secret key, and a rotation leaves past dossiers verifiable.
+
+### The Dossier
+
+The reliquary exports the opened vial as one self-contained `.html` file. It has no JavaScript: the only scripts are the signed payload and the signature as inert JSON, behind a CSP that allows nothing but inline style and data: fonts. Geist Sans and Geist Mono are embedded from /fonts/ at export time; if they can't be fetched, the dossier falls back to the system stack and still exports. It reads in this order: header, the accord as the card dreamed it, the formula for the chosen batch, what shaped it, safety, then provenance and kernel source behind `<details>`. The screen colours are obsidian and warm ash with the three layer accents, and gold is used only on the build line. The print version is black on white, keeps material rows whole, prints provenance and source in full, and adds bench tick-boxes (weighed / topped up / resting until). The safety block states the facts plainly: highly flammable, with ethanol's flash point of 13 °C closed cup (PubChem CID 702; NFPA), gloves, the working dilutions, patch-test first, keep away from eyes and children, not a cosmetic product. The author's Wiener Schmäh prose then frames them. A `.md` export carries the same sections and the same payload. Kernels compiled before signing still export, labelled `UNSIGNED — compiled before the dossier was signed`, and name no signer.
+
+### /CRYPTOGRAPHY → Verify a Dossier
+
+Drop or pick a dossier (.html or .md) to check it. The verifier extracts the payload, recomputes the signer's fingerprint from the keys inside it, and checks the ML-DSA-65 signature. It then renders the verified payload as plain text, never the file's own page. It says what a signature proves: *unchanged since this key signed it · a signature names a key, not a person*. It also says whether that key is the identity held in this browser. If the payload has been edited, or the key has been swapped while keeping someone else's fingerprint, the dossier reads FORGED. Edits to the visible page change nothing, because the verifier never reads it.
+
+Still open: the pre-P3 altar stage lines still wear gold; a reveal of 18 notes takes about 8 s; and the finished-bottle solubility of ambroxide at a 1% stock is unresolved.
+
+---
+
 ## Deployment Metrics
 
 **Platform:** Vercel
