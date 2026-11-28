@@ -266,24 +266,31 @@ stay, only their sphere-node mappings change.
 planet (liquid at room temperature, crust ⇄ melt). Its sphere node moves from
 `feigenbaum` (the /CHAOS cascade, unrelated) to `phase_diagram`. Block VII's ☿ stays.
 
-### 6.3 Proposed node changes (author edits this table before build)
+### 6.3 Node changes (author-ruled 2026-11-29)
 
-| id | now | proposal | why |
-|---|---|---|---|
-| 4 MYCEL | → `strangler` | → `mycorrhizal` | mapping lies about the node |
-| 11 BAUDRL | → `pragmatic` | → `simulacra` | same |
-| 13 SEMIO | → `soma_kernel` | → `peirce_sign` | same |
-| 32 KANT | Kantian Categorical Imperative | **Phenomenology of the Witness** → `phenomenal` | two Kants (V has the Sublime); the witness is the site's observer |
-| 36 TOPOS | Grothendieck Topos Theory | **Hyperbolic Horizon Geometry** → `hyperbolic` | /ACCRETION's field |
-| 38 BAYES | Bayesian Inference Engine | **Lattice Sieve Hardness** → `lattice_sieve` | /CRYPTOGRAPHY's ML-KEM / ML-DSA |
-| 39 LORENZ | Lorenz Strange Attractor | **Ergodic Ocean Mixing** → `ergodic` | /LEDGER's advection ocean; /CHAOS already has FEIGEN |
-| 43 CRISPR | CRISPR Gene Editing Cascade | **Volatility Ladder** → `volatility` | the board's top/heart/base physics |
-| 44 MORPH | Morphogen Gradient Formation | **Photochemical Rest Drift** → `photochem` | /LUNAR's dark rest window |
-| 53 SLLGE | Sillage Projection Model | **Negative Space Composition** → `negative_space` | the engine makes no sillage claims; negative space is what it now builds |
-| 54 TDA | Persistent Homology TDA | **Drydown Arc** → `drydown` | ties to the bottle's evolution |
-| 57 OMEGA | Omega Collider Integration | **Accord Seal Witness** → `accord_theory`? | self-referential filler; open — author's word |
-| 67 MOIRÉ | Moiré Flat Band Emergence | **Levamisole Cut Exploit** → `levamisole` | duplicates Block I GRAPHN; the cut sharpens the purity doctrine |
-| 66 TYLER | Tyler Monarch Fight Club | open — author's call | |
+| id | now | becomes | sphere node | why |
+|---|---|---|---|---|
+| 4 MYCEL | Mycelial Network Topology | name kept (Rust) | `strangler` → `mycorrhizal` | mapping lied about the node |
+| 11 BAUDRL | Baudrillard Simulacra | name kept (Rust) | `pragmatic` → `simulacra` | same |
+| 13 SEMIO | Semiotic Code Collapse | name kept (Rust) | `soma_kernel` → `peirce_sign` | same |
+| 32 KANT | Kantian Categorical Imperative | **Phenomenology of the Witness** | `phenomenal` | two Kants (V has the Sublime); the witness is the site's observer |
+| 36 TOPOS | Grothendieck Topos Theory | **Hyperbolic Horizon Geometry** | `hyperbolic` | /ACCRETION's field |
+| 38 BAYES | Bayesian Inference Engine | **Lattice Sieve Hardness** | `lattice_sieve` | /CRYPTOGRAPHY's ML-KEM / ML-DSA |
+| 39 LORENZ | Lorenz Strange Attractor | **Ergodic Ocean Mixing** | `ergodic` | /LEDGER's advection ocean; /CHAOS already has FEIGEN |
+| 43 CRISPR | CRISPR Gene Editing Cascade | **Volatility Ladder** | `volatility` | the board's top/heart/base physics |
+| 44 MORPH | Morphogen Gradient Formation | **Photochemical Rest Drift** | `photochem` | /LUNAR's dark rest window |
+| 53 SLLGE | Sillage Projection Model | **Negative Space Composition** | `negative_space` | the engine makes no sillage claims; negative space is what it builds |
+| 54 TDA | Persistent Homology TDA | **Drydown Arc** | `drydown` | the bottle's evolution |
+| 57 OMEGA | Omega Collider Integration | **Fragrance Intelligence** | `je_ne_sais_quoi` | the gap between a formula and how people perceive, remember and buy it; not `accord_theory`, which #52 already holds (identical vectors would collide at cos θ = 1) |
+| 58 ARAPA | Arapaima Biological Armor | **Pirarucu Biological Armor** | `arapaima` (kept) | fish-scale anchor: the uncut armour |
+| 60 PoPL | Plata o Plomo Logic Gate | **Narcos · Plata o Plomo** | `plata_plomo` (kept) | fish-scale anchor: the corruption dilemma |
+| 65 NECRO | Necromantic Engine Synthesis | **Sokushinbutsu Entropic Stasis** | `necro_engine` → `sokushinbutsu` | fish-scale anchor: purity as stasis; necromantic purge |
+| 67 MOIRÉ | Moiré Flat Band Emergence | **Levamisole Cut Exploit** | `moire_fsk` → `levamisole` | fish-scale anchor: the cut; Moiré duplicated Block I GRAPHN |
+| 66 TYLER | Tyler Monarch Fight Club | unchanged for now — open | `tyler_monarch` | author may later move it to an unused fish-scale node (`pdw_filter`, `colemak_topo`); a name-only change, no engine impact |
+
+Short labels for renamed nodes are the builder's call (unique, ≤ 6 chars, in the
+existing style). No new sphere nodes: every target above already exists in
+`nodeFeatures`, so the /CHAOS sphere is untouched.
 
 Everything not listed is kept as is. Block VII is untouched apart from #80's sphere node.
 
