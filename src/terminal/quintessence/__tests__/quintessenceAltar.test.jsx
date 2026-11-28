@@ -5,12 +5,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import QuintessenceAltar from '../../mercury/QuintessenceAltar';
-import { setTrend, setCouncil, setPhase, reconcileScent, markScentBroken, _resetSpineForTests } from '../spineStore';
+import { setTrend, setCouncil, setPhase, reconcileScent, markScentBroken, _resetSpineForTests, getSpine } from '../spineStore';
 import { sealScentForTests, FX_ENVELOPE } from './scentFixture';
 import { emit, subscribe, _resetForTests as resetBus } from '../../../observatory/observatoryBus';
 import { compileKernel } from '../compileKernel';
 import { launchCloud, _resetCloudsForTests } from '../../sol/cloudStore';
 import { openAccordForAltar, ALTAR_LINES } from '../../lib/openAccordForAltar';
+import { signDossier } from '../../lib/signDossier';
 import { STORAGE_KEY } from '../sealedArtifact';
 
 // Ignition doubles: the real engine is wasm, the real compile is crypto.subtle.
@@ -35,13 +36,20 @@ vi.mock('../../lib/openAccordForAltar', async (orig) => {
   };
 });
 
+// Signing is pinned with real WASM in signDossier.test.js; here a stub (P4 Task 2).
+const SIGNED = { state: 'signed', alg: 'ML-DSA-65', sig: 'c2ln', sigBytes: 3309, pkBytes: 1952, fp: '0123456789abcdef0123456789abcdef' };
+vi.mock('../../lib/signDossier', async (orig) => ({
+  ...(await orig()),
+  signDossier: vi.fn(async () => ({ dossierPayload: '{"signed":"payload"}', signature: SIGNED })),
+}));
+
 // The reveal is pinned in accordReveal.test.jsx; here a stub that finishes after 500 ms.
 vi.mock('../../mercury/AccordReveal', async () => {
   const { useEffect } = await import('react');
   return {
-    default: function RevealStub({ formula, aeadBytes, onDone }) {
+    default: function RevealStub({ formula, aeadBytes, signature, onDone }) {
       useEffect(() => { const id = setTimeout(() => onDone?.(), 500); return () => clearTimeout(id); }, [onDone]);
-      return <div data-testid="accord-reveal-stub" data-rows={formula.batches.small.rows.length} data-bytes={aeadBytes.length} />;
+      return <div data-testid="accord-reveal-stub" data-rows={formula.batches.small.rows.length} data-bytes={aeadBytes.length} data-signed={signature?.state ?? 'none'} />;
     },
   };
 });
@@ -459,6 +467,49 @@ describe('QuintessenceAltar — the accord opens at ignite', () => {
     expect(stored.formula.modulators.element).toBe('WATER');
     expect(raw).not.toContain(Buffer.from(salt).toString('base64'));
     expect(raw).not.toContain(Buffer.from(salt).toString('hex'));
+  });
+
+  // P4 Task 2: signing at ignite (rulings 2, 4, 5).
+  it('the stored artifact carries the exact signed payload and its signature; the hash is the compile hash', async () => {
+    const real = (await vi.importActual('../compileKernel')).compileKernel;
+    vi.mocked(compileKernel).mockImplementationOnce(real);
+    vi.mocked(signDossier).mockClear();
+    await holdSeal('EARTH');
+    await flush(650 * 6 + 50);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    expect(signDossier).toHaveBeenCalledTimes(1);
+    const [artifactArg, cardName] = vi.mocked(signDossier).mock.calls[0];
+    expect(cardName).toBe(getSpine().scent.cardName);
+    expect(artifactArg.formula.state).toBe('ok');
+    expect(stored.dossierPayload).toBe('{"signed":"payload"}');
+    expect(stored.signature).toEqual(SIGNED);
+    expect(stored.hash).toBe(artifactArg.hash);
+    expect(container.querySelector('[data-testid="accord-reveal-stub"]').getAttribute('data-signed')).toBe('signed');
+  });
+
+  it('a signature that cannot be made never blocks the compile: the formula seals, unsigned', async () => {
+    const real = (await vi.importActual('../compileKernel')).compileKernel;
+    vi.mocked(compileKernel).mockImplementationOnce(real);
+    vi.mocked(signDossier).mockResolvedValueOnce({ dossierPayload: null, signature: { state: 'unsigned', reason: 'no-identity' } });
+    await holdSeal('FIRE');
+    await flush(650 * 6 + 50);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    expect(stored.formula.state).toBe('ok');
+    expect(stored.signature).toEqual({ state: 'unsigned', reason: 'no-identity' });
+    expect(stored.dossierPayload ?? null).toBeNull();
+    expect(edge()).toContain('kernel_sealed');
+  });
+
+  it('a signer that throws (it never should) still seals the formula, unsigned', async () => {
+    const real = (await vi.importActual('../compileKernel')).compileKernel;
+    vi.mocked(compileKernel).mockImplementationOnce(real);
+    vi.mocked(signDossier).mockRejectedValueOnce(new Error('boom'));
+    await holdSeal('AIR');
+    await flush(650 * 6 + 50);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    expect(stored.formula.state).toBe('ok');
+    expect(stored.signature).toEqual({ state: 'unsigned', reason: 'error' });
+    expect(edge()).toContain('kernel_sealed');
   });
 
   it('a fresh crystallize clears a stale failure line and the altar reads ARMED again (final review)', async () => {

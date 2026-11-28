@@ -10,6 +10,14 @@ import { utf8, fromB64 } from '../lib/bytes.js';
 
 export const DOSSIER_KIND = 'scale94.quintessence.dossier';
 export const DOSSIER_V = 1;
+/** Why a formula is unsigned, in words (the reveal, the dossier, the verifier). */
+export const SIGN_LINES = Object.freeze({
+  'wasm-unavailable': 'UNSIGNED — the kernel did not load',
+  'no-identity': 'UNSIGNED — no identity is held in this browser',
+  'self-verify-failed': 'UNSIGNED — the signature did not verify, so it was not kept',
+  error: 'UNSIGNED — the signing failed',
+});
+
 /** Domain separation: the WASM sign export takes no FIPS 204 context string. */
 export const DOSSIER_SIGN_PREFIX = 'scale94 quintessence dossier v1\n';
 

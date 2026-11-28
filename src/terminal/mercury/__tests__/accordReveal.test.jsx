@@ -177,4 +177,27 @@ describe('AccordReveal', () => {
     expect(live.textContent).toBe('FORMULA MODULATED');
     expect(container.querySelectorAll('[aria-live]').length).toBe(1);
   });
+
+  describe('the SIGNED line (P4 ruling 5)', () => {
+    const FP = '63ad5b41' + '0123456789abcdef01234567';
+    const SIG = { state: 'signed', alg: 'ML-DSA-65', sig: 'x', sigBytes: 3309, pkBytes: 1952, fp: FP };
+    const total = () => buildReveal({ formula: FORMULA, aeadBytes: BYTES, signature: SIG }).totalMs;
+
+    it('signed: warm ash, after FORMULA MODULATED, before the end', () => {
+      mount({ signature: SIG }); advance(total() + 100);
+      const line = container.querySelector('[data-testid="reveal-signed"]');
+      expect(line.textContent).toBe('✓ SIGNED · ML-DSA-65 · 3309 B · FP 63ad 5b41');
+      expect(line.style.color).toBe('rgb(168, 162, 158)');
+      const all = [...container.querySelectorAll('div')];
+      const fm = all.findIndex((d) => d.textContent === '✓ FORMULA MODULATED');
+      expect(fm).toBeGreaterThan(-1);
+      expect(all.indexOf(line)).toBeGreaterThan(fm);
+      expect(onDone).toHaveBeenCalledTimes(1);
+    });
+
+    it('unsigned: no check mark, the reason in words', () => {
+      mount({ signature: { state: 'unsigned', reason: 'wasm-unavailable' } }); advance(total() + 100);
+      expect(container.querySelector('[data-testid="reveal-signed"]').textContent).toBe('UNSIGNED — the kernel did not load');
+    });
+  });
 });

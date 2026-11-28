@@ -38,13 +38,13 @@ function Part({ text, resolved, color, flashChars = 0, flashing = false, part, c
 }
 
 export default function AccordReveal({
-  formula, aeadBytes, onDone,
+  formula, aeadBytes, signature = null, onDone,
   now = () => performance.now(),
   raf = (cb) => requestAnimationFrame(cb),
   cancelRaf = (id) => cancelAnimationFrame(id),
 }) {
   const reducedMotion = useMemo(prefersReducedMotion, []);
-  const reveal = useMemo(() => buildReveal({ formula, aeadBytes, reducedMotion }), [formula, aeadBytes, reducedMotion]);
+  const reveal = useMemo(() => buildReveal({ formula, aeadBytes, signature, reducedMotion }), [formula, aeadBytes, signature, reducedMotion]);
   const [t, setT] = useState(0);
   const skipped = useRef(false);
   const holdTimer = useRef(null);
@@ -84,7 +84,7 @@ export default function AccordReveal({
 
   const frame = frameAt(reveal, t);
   const visible = reveal.steps.filter((s) => frame.get(s).shown);
-  const announce = [...visible].reverse().find((s) => s.kind === 'note' || s.kind === 'stage' || (s.kind === 'mod' && !reveal.steps.some((x) => x.kind === 'stage' && x.at >= s.at)));
+  const announce = [...visible].reverse().find((s) => s.kind === 'note' || s.kind === 'stage' || s.kind === 'sign' || (s.kind === 'mod' && !reveal.steps.some((x) => x.kind === 'stage' && x.at >= s.at)));
 
   return (
     <div data-testid="accord-reveal" className="py-4 font-mono text-[10px] leading-relaxed select-none"
@@ -98,6 +98,9 @@ export default function AccordReveal({
         if (s.kind === 'stage') {
           const gold = /FORMULA/.test(s.text);
           return <div key={key} className="tracking-[0.25em] uppercase mt-1 mb-1" style={{ color: gold ? GOLD_HEX : ASH }}>✓ {s.text}</div>;
+        }
+        if (s.kind === 'sign') {
+          return <div key={key} data-testid="reveal-signed" className="tracking-[0.25em] mt-1 mb-1" style={{ color: ASH }}>{s.signed ? `✓ ${s.text}` : s.text}</div>;
         }
         if (s.kind === 'note') {
           return <div key={key} className="font-sans text-[11px] mt-2 lowercase" style={{ color: LAYER_HEX[s.layer] ?? ASH }}>· {s.text}</div>;

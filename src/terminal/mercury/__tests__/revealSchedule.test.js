@@ -186,3 +186,44 @@ describe('edge cases', () => {
     expect(frameAt(r, s.at).get(s).chars[0]).toBe('·');
   });
 });
+
+describe('the SIGNED line (P4 ruling 5)', () => {
+  const FP = '63ad5b41' + '0123456789abcdef01234567';
+  const SIGNED = { state: 'signed', alg: 'ML-DSA-65', sig: 'x', sigBytes: 3309, pkBytes: 1952, fp: FP };
+
+  it('comes after FORMULA MODULATED, names the primitive, the measured size and the fp', () => {
+    const r = buildReveal({ formula: REAL[0], aeadBytes: BYTES, signature: SIGNED });
+    const texts = r.steps.map((s) => s.text);
+    const fm = texts.indexOf('FORMULA MODULATED');
+    const sg = r.steps.findIndex((s) => s.kind === 'sign');
+    expect(fm).toBeGreaterThan(0);
+    expect(sg).toBe(fm + 1);
+    expect(r.steps[sg]).toMatchObject({ kind: 'sign', signed: true, text: 'SIGNED · ML-DSA-65 · 3309 B · FP 63ad 5b41' });
+    expect(r.steps[sg].flashAt ?? null).toBeNull();
+    expect(r.totalMs).toBeGreaterThan(r.steps[sg].at);
+  });
+
+  it('an unsigned formula says so, in its own words', () => {
+    const r = buildReveal({ formula: REAL[0], aeadBytes: BYTES, signature: { state: 'unsigned', reason: 'no-identity' } });
+    const s = r.steps.find((x) => x.kind === 'sign');
+    expect(s).toMatchObject({ signed: false, text: 'UNSIGNED — no identity is held in this browser' });
+  });
+
+  it('no signature passed (pre-P4 callers) → no line, timeline unchanged', () => {
+    const a = buildReveal({ formula: REAL[0], aeadBytes: BYTES });
+    expect(a.steps.some((s) => s.kind === 'sign')).toBe(false);
+  });
+
+  it('the line adds no flash onset: the limit holds with it', () => {
+    for (const f of [...REAL, ...FAMILY]) {
+      const r = buildReveal({ formula: f, aeadBytes: BYTES, signature: SIGNED });
+      expect(maxPerWindow(flashOnsets(r))).toBeLessThanOrEqual(3);
+      expect(flashOnsets(r)).toEqual(flashOnsets(buildReveal({ formula: f, aeadBytes: BYTES })));
+    }
+  });
+
+  it('reduced motion: the line is there at t = 0', () => {
+    const r = buildReveal({ formula: REAL[0], aeadBytes: BYTES, signature: SIGNED, reducedMotion: true });
+    expect(r.steps.find((s) => s.kind === 'sign').at).toBe(0);
+  });
+});

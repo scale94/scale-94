@@ -14,6 +14,7 @@ import { drynessFor } from '../data/lunarAccords';
 import { getTotals, subscribe as subscribeBus, emit as emitObs } from '../../observatory/observatoryBus';
 import { notifyAltarStage } from '../quintessence/observerStore';
 import { openAccordForAltar } from '../lib/openAccordForAltar';
+import { signDossier } from '../lib/signDossier';
 import { fromB64 } from '../lib/bytes.js';
 import AccordReveal from './AccordReveal';
 import ElementSeal from './ElementSeal';
@@ -170,6 +171,17 @@ export default function QuintessenceAltar({ onDeposited, onNavigate }) {
         accord: { baseAccord: opened.baseAccord, salt: opened.salt, envelopeMeta: opened.envelopeMeta },
       });
       if (!alive.current) return;
+      // Signing at ignite (P4 rulings 2–4): the exact canonical payload and its
+      // ML-DSA-65 signature are stored with the artifact, so export never needs
+      // the secret key. A signature that cannot be made never blocks the seal.
+      if (artifact.formula) {
+        let signed;
+        try { signed = await signDossier(artifact, spine.scent?.cardName ?? null); }
+        catch (_) { signed = { dossierPayload: null, signature: { state: 'unsigned', reason: 'error' } }; }
+        if (!alive.current) return;
+        if (signed.dossierPayload) artifact.dossierPayload = signed.dossierPayload;
+        artifact.signature = signed.signature;
+      }
       let volatile = false;
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(artifact)); }
       catch (_) {
@@ -313,7 +325,7 @@ export default function QuintessenceAltar({ onDeposited, onNavigate }) {
 
       {/* The reveal stays at its end state: the formula is what the build sealed. */}
       {stage === 6 && result?.formula && revealBytes && (
-        <AccordReveal formula={result.formula} aeadBytes={revealBytes} onDone={markRevealed} />
+        <AccordReveal formula={result.formula} aeadBytes={revealBytes} signature={result.signature ?? null} onDone={markRevealed} />
       )}
 
       {stage === 6 && result && (!result.formula || !revealBytes || revealed) && (

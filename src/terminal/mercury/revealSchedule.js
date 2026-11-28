@@ -28,6 +28,19 @@ const TARGET_TOTAL_MS = 6000;
 const TAIL_MS = 200;
 const FLASH_CHARS = 4;
 
+import { SIGN_LINES } from '../scent/dossierPayload.js';
+import { formatFingerprint } from '../lib/identityVault.js';
+
+const SIGN_MS = 300;          // one beat for the SIGNED line (P4 ruling 5); no flash
+
+/** The SIGNED line's words, from the signature that was (or was not) made at ignite. */
+export function signLine(signature) {
+  if (signature?.state === 'signed') {
+    return { signed: true, text: `SIGNED · ${signature.alg} · ${signature.sigBytes} B · FP ${formatFingerprint(signature.fp).slice(0, 9)}` };
+  }
+  return { signed: false, text: SIGN_LINES[signature?.reason] ?? SIGN_LINES.error };
+}
+
 const toHex = (u8) => Array.from(u8, (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** The batch the reveal shows: small (decision 11) unless it is infeasible. */
@@ -38,7 +51,7 @@ export function revealBatchOf(formula) {
   return null;
 }
 
-export function buildReveal({ formula, aeadBytes, reducedMotion = false }) {
+export function buildReveal({ formula, aeadBytes, signature = null, reducedMotion = false }) {
   const e = formula.envelope;
   const header = `ENVELOPE · ${e.kem} CT (${e.ctBytes} B) · ${e.aead} · ${e.aeadBytes} B`;
   const batch = revealBatchOf(formula);
@@ -104,6 +117,10 @@ export function buildReveal({ formula, aeadBytes, reducedMotion = false }) {
   if (batch) {
     steps.push({ kind: 'stage', text: 'FORMULA MODULATED', at: at(t) });
     t += STAGE_MS;
+  }
+  if (signature) {
+    steps.push({ kind: 'sign', ...signLine(signature), at: at(t) });
+    t += SIGN_MS;
   }
   return { header, steps, totalMs: reducedMotion ? 0 : Math.round(t + TAIL_MS - STAGE_MS) };
 }
