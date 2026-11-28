@@ -206,6 +206,38 @@ describe('ReliquaryView — the opened vial (scent-aether P3)', () => {
   });
 });
 
+describe('ReliquaryView — the collided nodes above the formula', () => {
+  const PAIR = 'Mercury Messenger Precession × Mycelial Network Topology';
+  const line = () => container.querySelector('[data-testid="reliquary-accord"]');
+
+  it('names the accord and its domain pair, right above FORMULA', () => {
+    showSealed({ ...ART(FORMULA), collision: { cardName: '☿×MYCEL', pair: PAIR } });
+    expect(line().textContent).toBe(`ACCORD · ☿×MYCEL (${PAIR})`);
+    expect(line().nextElementSibling).toBe(bench());
+  });
+
+  it('a recompile replaces the line', () => {
+    showSealed({ ...ART(FORMULA), collision: { cardName: '☿×MYCEL', pair: PAIR } });
+    showSealed({ ...ART(FORMULA), collision: { cardName: '☉×PROUST', pair: null } });
+    expect(line().textContent).toBe('ACCORD · ☉×PROUST');
+  });
+
+  it('a P4 kernel without the field falls back to the name in its signed payload', () => {
+    showSealed({ ...ART(FORMULA), dossierPayload: JSON.stringify({ name: 'OLD ACCORD' }) });
+    expect(line().textContent).toBe('ACCORD · OLD ACCORD');
+  });
+
+  it.each([
+    ['a pre-P3 kernel', ART(null)],
+    ['a kernel with an unreadable payload', { ...ART(FORMULA), dossierPayload: '{nope' }],
+    ['a kernel whose payload is literally null', { ...ART(FORMULA), dossierPayload: 'null' }],
+  ])('%s shows no accord line and does not break', (_, artifact) => {
+    showSealed(artifact);
+    expect(line()).toBeNull();
+    expect(container.querySelector('[data-testid="reliquary-sealed"]')).toBeTruthy();
+  });
+});
+
 // ── scent-aether P4 Task 4: take the dossier home ──────────────────────────
 import { vi } from 'vitest';
 import { buildDossierPayload } from '../../scent/dossierPayload';
@@ -248,7 +280,7 @@ describe('ReliquaryView — the dossier export (scent-aether P4)', () => {
     await act(async () => { exportBtn('html').click(); });
     await settle();
     expect(saved).toHaveLength(1);
-    expect(saved[0].name).toBe(`quintessence-${a.hash.slice(0, 8)}-10g.html`);
+    expect(saved[0].name).toBe(`quintessence-${REAL_CARD.name.replace(/\s+/g, '-')}-${a.hash.slice(0, 8)}-10g.html`);
     expect(saved[0].blob.type).toBe('text/html');
     const text = await saved[0].blob.text();
     expect(text).toContain('id="dossier-payload"');

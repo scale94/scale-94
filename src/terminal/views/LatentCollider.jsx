@@ -15,7 +15,7 @@ import CrystallizeReticle from '../collider/CrystallizeReticle.jsx';
 import { CRYSTALLIZE_READY, crystallizeLabel, sealToCrystallize } from '../collider/crystallizeState.js';
 import { usePhaseAdvance } from '../collider/usePhaseAdvance';
 import { buildDomainMass } from '../collider/domainMass';
-import { DOMAINS, ELEM_DOMAINS, PHIL_MATH_DOMAINS, LIFE_HUM_DOMAINS, COGN_SYNTH_DOMAINS, FSK_DOMAINS, PLANET_DOMAINS, domainById } from '../collider/domains.js';
+import { DOMAINS, ELEM_DOMAINS, PHIL_MATH_DOMAINS, LIFE_HUM_DOMAINS, COGN_SYNTH_DOMAINS, FSK_DOMAINS, PLANET_DOMAINS, domainById, domainPair } from '../collider/domains.js';
 import { buildPerfumeCard, buildTesseractProfile } from '../collider/perfumeCard.js';
 import { generateManifestMarkdown } from '../collider/manifest.js';
 import { sealAccordForSpine } from '../lib/sealAccordForSpine.js';
@@ -586,7 +586,7 @@ export default function LatentCollider({ onPolarity } = {}) {
     // fresh chaos salt are sealed under this visitor's ML-KEM-768 identity, and
     // only the envelope reaches the spine. Never throws: an unsealed card still
     // shows, but it never fills the fourth mark.
-    const run = sealChain.current.then(() => sealAccordForSpine(card, aetherDeps()));
+    const run = sealChain.current.then(() => sealAccordForSpine({ ...card, pair: domainPair(domainA, domainB) }, aetherDeps()));
     sealChain.current = run.catch(() => {});
     let seal;
     try { seal = await run; }

@@ -44,6 +44,11 @@ describe('sealAccordForSpine', () => {
     expect(u.salt).toHaveLength(32);
   });
 
+  it('the collided pair travels to the spine with the card name', async () => {
+    await sealAccordForSpine({ ...card, pair: 'A Domain × B Domain' }, deps());
+    expect(getSpine().scent.pair).toBe('A Domain × B Domain');
+  });
+
   it('the spine never holds the plaintext accord', async () => {
     await sealAccordForSpine(card, deps());
     const raw = JSON.stringify(getSpine());

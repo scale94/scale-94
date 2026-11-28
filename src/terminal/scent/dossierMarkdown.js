@@ -13,9 +13,15 @@ const LEGACY_LINE = 'UNSIGNED — compiled before the dossier was signed';
 const FENCE = '```';
 const stockText = (stock) => (stock === 1 ? 'neat' : `${+(stock * 100).toFixed(4)}% stock`);
 
-export function dossierFilename(artifact, batchKey, ext) {
+/** A card name as a filename part: glyphs stay; spaces and reserved characters become '-'. */
+const fileSlug = (name) => String(name ?? '')
+  .replace(/[\s<>:"/\\|?*]+/g, '-')
+  .replace(/^[-.]+|[-.]+$/g, '');
+
+export function dossierFilename(artifact, batchKey, ext, cardName = artifact.collision?.cardName) {
   const grams = artifact.formula?.batches?.[batchKey]?.batch?.grams;
-  return `quintessence-${String(artifact.hash).slice(0, 8)}-${Math.round(grams ?? 0)}g.${ext}`;
+  const slug = fileSlug(cardName);
+  return `quintessence-${slug ? `${slug}-` : ''}${String(artifact.hash).slice(0, 8)}-${Math.round(grams ?? 0)}g.${ext}`;
 }
 
 const unsignedLine = (signature) => (!signature || signature.reason === 'legacy'
@@ -36,6 +42,7 @@ export function dossierMarkdown(payloadString, signature, batchKey = 'small') {
     : 'formula infeasible';
   const out = [];
   out.push(`# ${p.name ?? 'an unnamed accord'}`, '');
+  if (typeof p.pair === 'string') out.push(`${p.pair}  `);
   out.push(`◈ BUILD 0x${String(p.build.hash).slice(0, 8).toUpperCase()} · VERDICT ${p.build.verdict}  `);
   out.push(`${p.build.element} · ${strength}  `);
   out.push(signature?.state === 'signed' ? `signed · ML-DSA-65 · fp ${signature.fp}` : unsignedLine(signature), '');

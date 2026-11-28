@@ -2,15 +2,17 @@
 // Embeds the payload stored at ignite byte for byte; never needs the secret key.
 // A legacy artifact (formula, no stored payload) is exported unsigned with a
 // payload built here that names no signer. Fonts never break the export.
-import { buildDossierPayload } from '../scent/dossierPayload.js';
+import { buildDossierPayload, parseDossierPayload } from '../scent/dossierPayload.js';
 import { renderDossier } from '../scent/dossier.js';
 import { dossierMarkdown, dossierFilename } from '../scent/dossierMarkdown.js';
 import { loadDossierFonts } from './dossierFonts.js';
 
 export async function buildDossierExport(artifact, batchKey, ext, { loadFonts = loadDossierFonts } = {}) {
-  const payloadString = artifact.dossierPayload ?? buildDossierPayload(artifact, null, null);
+  const payloadString = artifact.dossierPayload
+    ?? buildDossierPayload(artifact, artifact.collision?.cardName ?? null, null);
   const signature = artifact.signature ?? null;
-  const filename = dossierFilename(artifact, batchKey, ext);
+  const parsed = parseDossierPayload(payloadString);
+  const filename = dossierFilename(artifact, batchKey, ext, parsed.ok ? parsed.payload.name : null);
   if (ext === 'md') {
     return { filename, mime: 'text/markdown', text: dossierMarkdown(payloadString, signature, batchKey) };
   }

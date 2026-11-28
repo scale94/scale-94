@@ -31,6 +31,8 @@ export function buildDossierPayload(artifact, cardName, signer) {
     v: DOSSIER_V,
     kind: DOSSIER_KIND,
     name: cardName ?? null,
+    // The collided domains. No key when unknown, so older payloads rebuild unchanged.
+    ...(artifact.collision?.pair ? { pair: artifact.collision.pair } : {}),
     build: {
       hash: artifact.hash, compiledAt: m.compiledAt, verdict: m.verdict,
       element: m.element, daemon: m.daemon, atom: m.atom,

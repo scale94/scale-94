@@ -1,4 +1,8 @@
-import { domainById } from './domains.js';
+import { domainById, PLANET_DOMAINS } from './domains.js';
+
+const isPlanet = (d) => PLANET_DOMAINS.includes(d);
+// What a card name may not hold. Block VII's short labels are glyphs, not \w.
+const NAME_STRIP = new RegExp(`[^\\w\\s×·${PLANET_DOMAINS.map((d) => d.short).join('')}]`, 'g');
 
 // ── Perfume note library ──────────────────────────────────────────────────────
 export const PERF_NOTES = {
@@ -98,11 +102,16 @@ export function buildPerfumeCard(domA, domB, result) {
     }
   }
 
+  // A planet is a node, not flavour: its collision is always named A×B, so the
+  // interference chimera name (which names neither node) yields to it. The
+  // interference identity itself stays on the card.
+  const planetary = isPlanet(dA) || isPlanet(dB);
+
   return {
-    name: (interference
+    name: (interference && !planetary
       ? `${interference.prefix} ${heartNotes[0]} Chimera`
       : (result.chimeraName || `${dA.short} × ${dB.short}`))
-        .replace(/[^\w\s×·]/g, '').trim().toUpperCase().slice(0, 42),
+        .replace(NAME_STRIP, '').trim().toUpperCase().slice(0, 42),
     id: `${domA}-${domB}-${Math.round(hA + hB)}`,
     topNotes, heartNotes, baseNotes,
     dom, sec,

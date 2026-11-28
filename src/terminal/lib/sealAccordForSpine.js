@@ -42,7 +42,7 @@ export async function sealAccordForSpine(card, {
     }
     const envelope = await sealAccord({ baseAccord, salt }, identity, { wasm, subtle, getRandomValues });
     salt.fill(0);
-    setScent({ envelope, cardName: card.name, sealedAt: now(), fp: identity.fp });
+    setScent({ envelope, cardName: card.name, pair: card.pair, sealedAt: now(), fp: identity.fp });
     // A rotate or restore that landed while this seal was in flight has already
     // reconciled the old spine; check the new seal against the settled identity.
     const settled = await vault.getIdentityIfExists();

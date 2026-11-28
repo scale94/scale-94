@@ -80,12 +80,16 @@ export function setElement(element) {
 // The scent vertebra (scent-aether P2, spec §5.3). Only a real ML-KEM-768
 // envelope fills it: an unsealed card (insecure origin, no WASM) never does.
 // The plaintext never touches the spine: only the ciphertext envelope does.
-export function setScent({ envelope, cardName, sealedAt, fp }) {
+export function setScent({ envelope, cardName, pair, sealedAt, fp }) {
   if (!envelope || envelope.v !== 1 || envelope.kem !== 'ML-KEM-768' || typeof envelope.fp !== 'string') {
     throw new Error('setScent needs a sealed ML-KEM-768 envelope');
   }
   if (fp !== envelope.fp) throw new Error('setScent: fp does not match the envelope');
-  write({ scent: { envelope, cardName: String(cardName), sealedAt: Number(sealedAt) || 0, fp } });
+  // pair = the collided domains' full names; an accord sealed without one has no key.
+  write({ scent: {
+    envelope, cardName: String(cardName), ...(pair ? { pair: String(pair) } : {}),
+    sealedAt: Number(sealedAt) || 0, fp,
+  } });
 }
 
 // Orphaning is decided when the identity is known (boot, rotate, restore), not per

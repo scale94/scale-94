@@ -640,3 +640,129 @@ describe('QuintessenceAltar — mouse hold with a kernel already sealed', () => 
     expect(compileKernel).toHaveBeenCalledTimes(1);
   });
 });
+
+// Pre-merge fix: the hold on a phone (Android Chrome / iOS Safari).
+describe('QuintessenceAltar — the hold under a finger', () => {
+  let events;
+  let offBus;
+  const ignited = () => events.filter(e => e.kind === 'kernel_ignited').length;
+  const flush = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  // jsdom has no PointerEvent: a MouseEvent wearing pointerType.
+  const pointer = (el, type, { pointerType = 'touch', x = 100, y = 100 } = {}) => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+    Object.defineProperty(ev, 'pointerType', { value: pointerType });
+    act(() => { el.dispatchEvent(ev); });
+    return ev;
+  };
+  // React derives onPointerLeave from pointerout.
+  const leave = (el, opts) => pointer(el, 'pointerout', opts);
+  const touch = (el, type) => act(() => { el.dispatchEvent(new Event(type, { bubbles: true })); });
+  const tick = (ms) => act(() => { vi.advanceTimersByTime(ms); });
+  const barOf = (el) => el.querySelector('div[class*="h-[3px]"]');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    events = [];
+    offBus = subscribe(e => events.push(e));
+    completeSpine();
+  });
+  afterEach(() => { offBus(); vi.useRealTimers(); });
+
+  it('an armed seal keeps every browser gesture off the hold target', () => {
+    const seal = sealFor('FIRE');
+    expect(seal.style.touchAction).toBe('none');
+    expect(seal.style.userSelect).toBe('none');
+  });
+
+  it('an unarmed seal still lets the page scroll under a finger', () => {
+    _resetSpineForTests();
+    act(() => { root.render(<QuintessenceAltar key="unarmed" onNavigate={onNavigate} />); });
+    expect(sealFor('FIRE').style.touchAction).not.toBe('none');
+  });
+
+  it('a touch hold progresses and ignites', async () => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown');
+    tick(600);
+    expect(barOf(seal).style.width).toBe('50%');
+    tick(600);
+    await flush(0);
+    expect(ignited()).toBe(1);
+  });
+
+  it('finger drift, a stray pointercancel and a pointerleave do not abort a touch hold', async () => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown');
+    tick(400);
+    pointer(seal, 'pointermove', { x: 109, y: 114 });
+    pointer(seal, 'pointercancel');
+    leave(seal);
+    tick(800);
+    await flush(0);
+    expect(ignited()).toBe(1);
+  });
+
+  it.each(['pointerup', 'touchend', 'touchcancel'])('%s ends a touch hold before it ignites', async (type) => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown');
+    tick(600);
+    if (type === 'pointerup') pointer(seal, type); else touch(seal, type);
+    tick(1200);
+    await flush(0);
+    expect(ignited()).toBe(0);
+    expect(barOf(seal)).toBeNull();
+  });
+
+  it('a finger that swipes well away aborts the hold', async () => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown');
+    tick(400);
+    pointer(seal, 'pointermove', { x: 100, y: 160 });
+    tick(1200);
+    await flush(0);
+    expect(ignited()).toBe(0);
+  });
+
+  it('the long-press context menu is swallowed and does not abort a touch hold', async () => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown');
+    tick(600);
+    const menu = pointer(seal, 'contextmenu');
+    expect(menu.defaultPrevented).toBe(true);
+    tick(600);
+    await flush(0);
+    expect(ignited()).toBe(1);
+  });
+
+  it.each(['pointercancel', 'pointerout'])('mouse: %s still aborts', async (type) => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown', { pointerType: 'mouse' });
+    tick(600);
+    pointer(seal, type, { pointerType: 'mouse' });
+    tick(1200);
+    await flush(0);
+    expect(ignited()).toBe(0);
+  });
+});
+
+// The artifact names its collision, fixed at ignite.
+describe('QuintessenceAltar — the collision is stored at ignite', () => {
+  const PAIR = 'Mercury Messenger Precession × Mycelial Network Topology';
+  const flush = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  beforeEach(() => { vi.useFakeTimers(); completeSpine(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([[PAIR, { cardName: '☿×MYCEL', pair: PAIR }], [undefined, { cardName: '☿×MYCEL', pair: null }]])(
+    'pair %s is stored on the artifact', async (pair, expected) => {
+      act(() => { sealScentForTests({ cardName: '☿×MYCEL', pair }); });
+      const real = (await vi.importActual('../compileKernel')).compileKernel;
+      vi.mocked(compileKernel).mockImplementationOnce(real);
+      vi.mocked(signDossier).mockClear();
+      act(() => { sealFor('FIRE').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+      await flush(1200);
+      await flush(650 * 6 + 50);
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)).collision).toEqual(expected);
+      // the signer sees it, so the signed payload can name the pair
+      expect(vi.mocked(signDossier).mock.calls[0][0].collision).toEqual(expected);
+    });
+});

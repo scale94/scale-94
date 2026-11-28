@@ -180,3 +180,26 @@ describe('renderDossier — bench sheet, then archive', () => {
     expect(b.querySelector('[data-section="formula"]').textContent).toContain('the other batch is in the payload');
   });
 });
+
+describe('the collided pair under the title', () => {
+  const PAIR = 'Mercury Messenger Precession × Mycelial Network Topology';
+  const withPair = (collision) => parse(renderDossier({ payloadString: buildDossierPayload({ ...artifact, collision }, '☿×MYCEL', FIXTURE_SIGNER), signature: SIG }));
+
+  it('sits directly below the <h1>, and is part of the signed payload', () => {
+    const d = withPair({ cardName: '☿×MYCEL', pair: PAIR });
+    expect(d.querySelector('h1').nextElementSibling.textContent).toBe(PAIR);
+    expect(JSON.parse(d.getElementById('dossier-payload').textContent).pair).toBe(PAIR);
+  });
+
+  it('is escaped', () => {
+    const d = withPair({ pair: '<img src=x>' });
+    expect(d.querySelector('img')).toBeNull();
+    expect(d.querySelector('h1').nextElementSibling.textContent).toBe('<img src=x>');
+  });
+
+  it('an artifact without one adds no line and no payload key (legacy bytes unchanged)', () => {
+    expect(withPair(undefined).querySelector('[data-part="pair"]')).toBeNull();
+    expect(JSON.parse(buildDossierPayload(artifact, 'X', null))).not.toHaveProperty('pair');
+    expect(buildDossierPayload({ ...artifact, collision: { cardName: 'X', pair: null } }, 'X', null)).toBe(buildDossierPayload(artifact, 'X', null));
+  });
+});

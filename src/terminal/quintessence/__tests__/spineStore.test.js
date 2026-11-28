@@ -76,6 +76,13 @@ describe('spineStore — the scent vertebra (P2)', () => {
     expect(missingVertebrae()).toEqual(['NO TREND MARKED', 'NO COUNCIL COLLISION', 'NO PHASE COMPILED']);
   });
 
+  it('setScent keeps the collided domain pair when the card carries one', () => {
+    setScent({ ...FX_SCENT, pair: 'Mercury Messenger Precession × Mycelial Network Topology' });
+    expect(getSpine().scent.pair).toBe('Mercury Messenger Precession × Mycelial Network Topology');
+    setScent(FX_SCENT); // a re-seal without one does not inherit the old pair
+    expect(getSpine().scent).toEqual(FX_SCENT);
+  });
+
   it('an unsealed card never fills the mark: setScent rejects anything that is not an envelope', () => {
     expect(() => setScent({ ...FX_SCENT, envelope: null })).toThrow();
     expect(() => setScent({ ...FX_SCENT, envelope: { ...FX_SCENT.envelope, v: 2 } })).toThrow();

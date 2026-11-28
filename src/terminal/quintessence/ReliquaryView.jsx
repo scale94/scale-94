@@ -57,6 +57,16 @@ const MONUMENT_CSS = `
 }
 `;
 
+// Which collision this kernel was compiled from. A kernel sealed before the
+// field existed may still name its card in the signed payload; else, nothing.
+function collisionOf(artifact) {
+  if (artifact.collision?.cardName) return artifact.collision;
+  try {
+    const name = JSON.parse(artifact.dossierPayload)?.name;
+    return typeof name === 'string' && name ? { cardName: name, pair: null } : null;
+  } catch (_) { return null; }
+}
+
 const slot = (id, label, filled, preview) => ({ id, label, filled, preview });
 
 export default function ReliquaryView() {
@@ -74,6 +84,7 @@ export default function ReliquaryView() {
   const artifact = loadSealedArtifact();
 
   if (artifact) {
+    const collision = collisionOf(artifact);
     const copyVial = async () => {
       try {
         await navigator.clipboard.writeText(artifact.source);
@@ -98,6 +109,11 @@ export default function ReliquaryView() {
         {artifact.meta.volatile && (
           <div className="font-mono text-[9px] text-red-400/70 tracking-[0.2em] uppercase mb-2">
             VOLATILE BUILD — will not survive reload
+          </div>
+        )}
+        {collision && (
+          <div data-testid="reliquary-accord" className="font-mono text-[12px] text-amber-200 tracking-[0.15em] mb-3 break-words">
+            ACCORD · {collision.cardName}{collision.pair ? ` (${collision.pair})` : ''}
           </div>
         )}
         {/* The opened vial (scent-aether P3): a kernel compiled before the

@@ -41,3 +41,23 @@ describe('dossierMarkdown — the raw secondary export (P4 ruling 10)', () => {
     expect(dossierFilename(artifact, 'large', 'md')).toBe(`quintessence-${artifact.hash.slice(0, 8)}-10g.md`);
   });
 });
+
+describe('dossierMarkdown — the collided pair at the top', () => {
+  const PAIR = 'Mercury Messenger Precession × Mycelial Network Topology';
+
+  it('sits directly below the title', () => {
+    const out = dossierMarkdown(buildDossierPayload({ ...artifact, collision: { pair: PAIR } }, '☿×MYCEL', null), null, 'small');
+    expect(out.split('\n').slice(0, 3)).toEqual(['# ☿×MYCEL', '', PAIR + '  ']);
+  });
+
+  it('is absent without one', () => {
+    expect(md.split('\n')[2].startsWith('◈ BUILD')).toBe(true);
+  });
+
+  it('the filename names both nodes, and stays a legal filename', () => {
+    const h = artifact.hash.slice(0, 8);
+    expect(dossierFilename(artifact, 'small', 'html', '☿×MYCEL')).toBe(`quintessence-☿×MYCEL-${h}-7g.html`);
+    expect(dossierFilename(artifact, 'large', 'md', ' SMOKED: A/B CHIMERA ')).toBe(`quintessence-SMOKED-A-B-CHIMERA-${h}-10g.md`);
+    expect(dossierFilename(artifact, 'small', 'md', null)).toBe(`quintessence-${h}-7g.md`);
+  });
+});

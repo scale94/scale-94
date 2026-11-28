@@ -8,6 +8,7 @@ vi.mock('../../../wasm/wasmSingleton', () => ({ loadWasm: (...a) => wasmMock(...
 const sealMock = vi.fn();
 vi.mock('../../lib/sealAccordForSpine.js', () => ({ sealAccordForSpine: (...a) => sealMock(...a) }));
 
+import { ALL_DOMAINS } from '../domains.js';
 import LatentCollider from '../../views/LatentCollider';
 import { loadWasmNode } from '../../../../tests/helpers/loadWasmNode.js';
 
@@ -55,6 +56,8 @@ describe('LatentCollider — crystallize from the crosshair', () => {
     fireEvent.click(bottom(container));
     await act(async () => {}); // seals start on the chain's next microtask
     expect(sealMock).toHaveBeenCalledTimes(1);
+    const nameOf = (short) => ALL_DOMAINS.find((x) => x.short.toUpperCase() === short).name;
+    expect(sealMock.mock.calls[0][0].pair).toBe(`${nameOf('OSTROM')} × ${nameOf('CU')}`);
     await act(async () => { d.resolve({ state: 'sealed', fp: FP }); await vi.advanceTimersByTimeAsync(50); });
     expect(reticle(container).textContent).toContain('✓ SEALED · FP 63ad 5b41');
     expect(bottom(container).textContent).toContain('RE-CRYSTALLIZE');

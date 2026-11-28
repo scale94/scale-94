@@ -29,6 +29,10 @@ const ELEMENTS = [
   { id: 'WATER', sigil: '▽', house: 'ledger',       tint: [20, 184, 166],  note: 'fermion · matter · armor held'    },
 ];
 
+// A finger is never still: drift inside this radius (CSS px) keeps the hold; a
+// swipe beyond it is a change of mind.
+const TOUCH_DRIFT_PX = 40;
+
 const STAGES = ['SPINE READ', 'PERIPHERY WITNESSED', 'ENGINE FIRED', 'HASH PRECIPITATED', 'VERDICT', 'SEALED'];
 
 // /SOL (sol spec §11): what left the star, still on its way. Re-read from the
@@ -105,7 +109,12 @@ export default function QuintessenceAltar({ onDeposited, onNavigate }) {
   const hold = useHoldToSeal(elId => ignite(elId));
   // The hold outlasts a touch long-press (1200ms vs ~500ms), so on touch the OS
   // fires `contextmenu` mid-hold. That must not cancel the ritual — swallow it.
+  // A finger's hold also ignores pointercancel / pointerleave, which a browser
+  // can raise while the finger is still down: it ends on pointerup, on the touch
+  // events (the real lift or a system takeover), or on a swipe away.
   const lastPointerType = useRef('mouse');
+  const pressOrigin = useRef({ x: 0, y: 0 });
+  const abortUnlessFinger = () => { if (lastPointerType.current !== 'touch') hold.cancel(); };
   const [confirming, setConfirming] = useState(null); // element id — keyboard path
   // Spec §5.2: the reliquary holds one kernel, so a recompile asks first. The
   // altar asks inline: window.confirm blocks the hold mid-gesture, and the
@@ -171,6 +180,11 @@ export default function QuintessenceAltar({ onDeposited, onNavigate }) {
         accord: { baseAccord: opened.baseAccord, salt: opened.salt, envelopeMeta: opened.envelopeMeta },
       });
       if (!alive.current) return;
+      // The artifact names its own collision, fixed at ignite: a later
+      // crystallize changes the spine, never what this kernel was built from.
+      if (spine.scent?.cardName) {
+        artifact.collision = { cardName: spine.scent.cardName, pair: spine.scent.pair ?? null };
+      }
       // Signing at ignite (P4 rulings 2–4): the exact canonical payload and its
       // ML-DSA-65 signature are stored with the artifact, so export never needs
       // the secret key. A signature that cannot be made never blocks the seal.
@@ -239,10 +253,21 @@ export default function QuintessenceAltar({ onDeposited, onNavigate }) {
             return (
               <button key={el.id} type="button"
                 data-wet={wet ? 'true' : 'false'}
-                onPointerDown={(e) => { lastPointerType.current = e.pointerType; if (armed && e.button === 0) hold.start(el.id); }}
+                onPointerDown={(e) => {
+                  lastPointerType.current = e.pointerType;
+                  pressOrigin.current = { x: e.clientX, y: e.clientY };
+                  if (armed && e.button === 0) hold.start(el.id);
+                }}
+                onPointerMove={(e) => {
+                  if (hold.holding !== el.id || lastPointerType.current !== 'touch') return;
+                  const { x, y } = pressOrigin.current;
+                  if (Math.hypot(e.clientX - x, e.clientY - y) > TOUCH_DRIFT_PX) hold.cancel();
+                }}
                 onPointerUp={() => hold.cancel()}
-                onPointerLeave={() => hold.cancel()}
-                onPointerCancel={() => hold.cancel()}
+                onPointerLeave={abortUnlessFinger}
+                onPointerCancel={abortUnlessFinger}
+                onTouchEnd={() => hold.cancel()}
+                onTouchCancel={() => hold.cancel()}
                 onContextMenu={(e) => {
                   if (lastPointerType.current === 'mouse') hold.cancel();
                   else e.preventDefault();
@@ -254,7 +279,10 @@ export default function QuintessenceAltar({ onDeposited, onNavigate }) {
                     setConfirming(el.id);
                   }
                 }}
-                style={{ touchAction: 'pan-y', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+                // Armed, the seal owns the finger: `pan-y` let the browser claim
+                // vertical drift as a scroll. Unarmed, the page still scrolls.
+                style={{ touchAction: armed ? 'none' : 'manipulation', WebkitTouchCallout: 'none',
+                  WebkitUserSelect: 'none', userSelect: 'none', WebkitTapHighlightColor: 'transparent' }}
                 className={`border p-4 text-center font-mono transition-colors cursor-pointer relative ${armed
                   ? 'border-amber-500/40 text-amber-200 hover:border-amber-300 hover:bg-amber-950/20'
                   : 'border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:bg-zinc-900/30'}`}>

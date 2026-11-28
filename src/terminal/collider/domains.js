@@ -110,3 +110,5 @@ export const PLANET_DOMAINS = [
 // Unified lookup by id — keeps DOMAINS array untouched for animation code
 export const ALL_DOMAINS = [...DOMAINS, ...ELEM_DOMAINS, ...PHIL_MATH_DOMAINS, ...LIFE_HUM_DOMAINS, ...COGN_SYNTH_DOMAINS, ...FSK_DOMAINS, ...PLANET_DOMAINS];
 export const domainById = (id) => ALL_DOMAINS.find(d => d.id === id);
+/** The two collided domains by full name — how a sealed kernel identifies its collision. */
+export const domainPair = (a, b) => `${domainById(a).name} × ${domainById(b).name}`;

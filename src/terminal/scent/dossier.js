@@ -118,7 +118,8 @@ function header(p, b, signature) {
     : unsignedLine(signature);
   return `<header data-section="header">
 <h1>${esc(p.name ?? 'an unnamed accord')}</h1>
-<div class="build">${esc(`◈ BUILD 0x${String(p.build.hash).slice(0, 8).toUpperCase()} · VERDICT ${p.build.verdict}`)}</div>
+${typeof p.pair === 'string' ? `<div class="sub" data-part="pair">${esc(p.pair)}</div>
+` : ''}<div class="build">${esc(`◈ BUILD 0x${String(p.build.hash).slice(0, 8).toUpperCase()} · VERDICT ${p.build.verdict}`)}</div>
 <div class="sub">${esc(`${el} · ${strength}`)}</div>
 <div class="sub">${esc(signed)}</div>
 </header>`;
