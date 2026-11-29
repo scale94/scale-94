@@ -78,16 +78,16 @@ export const COGN_SYNTH_DOMAINS = [
 
 // ── Block VI: Fish Scale Doctrine ─────────────────────────────────────────────
 export const FSK_DOMAINS = [
-  { id: 58, name: 'Arapaima Biological Armor',        short: 'ARAPA',    hue: 0   },
+  { id: 58, name: 'Pirarucu Biological Armor',      short: 'PIRAR',    hue: 0   },
   { id: 59, name: 'Bouligand Helicoidal Defense',      short: 'BOULG²',   hue: 30  },
-  { id: 60, name: 'Plata o Plomo Logic Gate',           short: 'PoPL',     hue: 340 },
+  { id: 60, name: 'Narcos · Plata o Plomo',           short: 'NARCOS',   hue: 340 },
   { id: 61, name: 'Fermion-Boson Shell Theory',         short: 'SHELL',    hue: 45  },
   { id: 62, name: 'Scalar Sovereignty Invariance',      short: 'SCLR',     hue: 55  },
   { id: 63, name: 'Eco Aesthetics Dialectic',            short: 'ECO·A',    hue: 310 },
   { id: 64, name: 'Eco Semiotics Axiom of Lie',          short: 'ECO·S',    hue: 200 },
-  { id: 65, name: 'Necromantic Engine Synthesis',         short: 'NECRO',    hue: 270 },
+  { id: 65, name: 'Sokushinbutsu Entropic Stasis',        short: 'SOKU',     hue: 270 },
   { id: 66, name: 'Tyler Monarch Fight Club',             short: 'TYLER',    hue: 350 },
-  { id: 67, name: 'Moiré Flat Band Emergence',            short: 'MOIRÉ',    hue: 170 },
+  { id: 67, name: 'Levamisole Cut Exploit',               short: 'LEVAM',    hue: 170 },
   { id: 68, name: 'Purity-Corruption Paradox',             short: 'PURITY',   hue: 15  },
   { id: 69, name: '1995 Rave Legacy Substrate',            short: 'RAVE',     hue: 280 },
 ];

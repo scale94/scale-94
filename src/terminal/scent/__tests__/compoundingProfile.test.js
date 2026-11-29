@@ -86,7 +86,7 @@ describe('REGIMES', () => {
     expect(ag).toMatchObject({ id: 'AVANT_GARDE', maxShout: 3, maxShoutPerLayer: 2, heroFactor: 2, nonHeroFactor: 0.5, mutedFactor: 0.3, t1Floor: 22 });
   });
   it('REGIME_COS holds the measured thresholds, avant below grandmaster', () => {
-    expect(REGIME_COS).toEqual({ avantBelow: 0.599, grandmasterBelow: 0.687 });
+    expect(REGIME_COS).toEqual({ avantBelow: 0.588, grandmasterBelow: 0.677 });
     expect(REGIME_COS.avantBelow).toBeLessThan(REGIME_COS.grandmasterBelow);
   });
 });
