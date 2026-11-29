@@ -254,9 +254,9 @@ function rescaleLayer(rows, layer, template, byId, lines) {
   const cardParts = Object.fromEntries(GROUPS.map((g) => [g, 0]));
   for (const i of idx) cardParts[groupOf(out[i].materialId)] += out[i].parts;
   const cardTotal = GROUPS.reduce((s, g) => s + cardParts[g], 0);
-  // a layer the card left empty is filled at 1 % of the card's other parts:
-  // under the template split the layer's parts only set ratios inside it, so
-  // the size is free, and kept small it never dominates a read of parts
+  // a layer the card left empty is filled at 1 % of the card's other parts.
+  // This only sizes the fill relative to the other layers before
+  // projectToBands; it has no effect on the bottle's split (the template's).
   const otherParts = out.reduce((s, r) => s + (r.layer !== layer ? r.parts : 0), 0);
   const layerTotal = cardTotal || (otherParts > 0 ? otherParts * 0.01 : 1);
 

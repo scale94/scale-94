@@ -135,14 +135,22 @@ describe('chess board sweep', () => {
   });
 
   // Review round 1, I3: the template borrows structure, not the bottle
-  it("Grandmaster template fills (rows the card never held) are ≤ 50 % of the composed accord's parts", () => {
+  // The cardLayerFloor guarantee, measured per layer. A layer the card left
+  // empty is exempt by design: it must be filled by something (Middlegame
+  // scaffolds it with a carrier too), so it is all template fill and is
+  // skipped here rather than diluted by its parts.
+  it('Grandmaster template fills (rows the card never held) are ≤ 50 % of each layer the card holds', () => {
     const failures = [];
     for (const [label, card] of reachableCards()) {
       const joined = joinAccord(buildBaseAccord(card, NOTE_MATERIALS, MATERIALS), MATERIALS);
       const c = composeRegime(aggregateWithImpact(joined), joined, { regime: 'GRANDMASTER', cosTheta: COS.GRANDMASTER, reason: 'geometry' }, MATERIALS);
-      const total = c.rows.reduce((s, r) => s + r.parts, 0);
-      const fill = c.rows.filter((r) => r.templateFill).reduce((s, r) => s + r.parts, 0);
-      if (fill > 0.5 * total + 1e-12) failures.push(`${label}: ${(fill / total * 100).toFixed(1)}%`);
+      for (const layer of ['top', 'heart', 'base']) {
+        if (!joined.some((r) => r.layer === layer)) continue; // empty card layer: exempt (see above)
+        const inLayer = c.rows.filter((r) => r.layer === layer);
+        const total = inLayer.reduce((s, r) => s + r.parts, 0);
+        const fill = inLayer.filter((r) => r.templateFill).reduce((s, r) => s + r.parts, 0);
+        if (fill > 0.5 * total + 1e-12) failures.push(`${label} ${layer}: ${(fill / total * 100).toFixed(1)}%`);
+      }
     }
     // what the bottle holds that the card never held, % of the weighed concentrate (reported, not bound)
     const stats = {};
