@@ -872,17 +872,20 @@ export function ifraStepDown(rows, grams, stocks, active, batchG, limits = ifraL
 
 // ── assemble ────────────────────────────────────────────────────────────────
 
-// canonical / canonicalLog (batch lock, spec §3 G4): another batch's
-// result.canonical and result.canonicalLog; this batch is then that batch,
-// scaled (computeCanonical).
-export function computeFormula({ baseAccord, salt, modulators, batch, kit, canonical: lockRows = null, canonicalLog: lockLog = null }) {
+// canonical / canonicalLog / canonicalBatchG (batch lock, spec §3 G4):
+// another batch's result.canonical, the log lines this batch inherits (that
+// batch's canonicalLog and SNAP lines) and that batch's grams; this batch is
+// then that batch, scaled (computeCanonical).
+export function computeFormula({
+  baseAccord, salt, modulators, batch, kit, canonical: lockRows = null, canonicalLog: lockLog = null, canonicalBatchG = null,
+}) {
   validate(modulators, batch, salt);
   const { element, restWeeks, solTilt, chaosReach } = modulators;
   if (!isAbsent(lockRows)) {
-    if (!Array.isArray(lockRows) || lockRows.length === 0 || !Array.isArray(lockLog)) {
-      throw new RangeError('canonical must be a non-empty array, with its canonicalLog');
+    if (!Array.isArray(lockRows) || lockRows.length === 0 || !Array.isArray(lockLog) || !(canonicalBatchG > 0)) {
+      throw new RangeError('canonical must be a non-empty array, with its canonicalLog and canonicalBatchG');
     }
-    return computeCanonical({ canonical: lockRows, canonicalLog: lockLog, batch, kit, element, targetPct: TARGET_PCT[element], restWeeks });
+    return computeCanonical({ canonical: lockRows, canonicalLog: lockLog, canonicalBatchG, batch, kit, element, targetPct: TARGET_PCT[element], restWeeks });
   }
   // P3 ruling 4: a label names the reading inside its source's line; the
   // numbers after the arrow stay the engine's own.
@@ -1111,9 +1114,11 @@ function snapWhileOverfilled(rows, w0, batchG, limits, ceilPct, reweigh) {
 // canonical rows, neat = neatPct / 100 × batchG, stock = selectStock, then
 // the shared weighing tail and the snap. Architecture, composition, the
 // ceiling clamp and settle are skipped: a row scaled up weighs more than its
-// small-batch twin, so it always finds a stock. architecture and dropped are
-// the small batch's (the caller copies them).
-function computeCanonical({ canonical, canonicalLog, batch, kit, element, targetPct, restWeeks }) {
+// small-batch twin, so it always finds a stock. architecture, dropped and the
+// small batch's snaps are the small batch's (the caller copies them). The log
+// is the inherited lines, then a BATCH line saying they describe the other
+// batch's weighing, then this batch's own SNAP / IFRA lines.
+function computeCanonical({ canonical, canonicalLog, canonicalBatchG, batch, kit, element, targetPct, restWeeks }) {
   const batchG = batch.grams;
   const byId = new Map(kit.map((m) => [m.id, m]));
   const rows = canonical.map(({ materialId, layer, neatPct }) => {
@@ -1163,7 +1168,13 @@ function computeCanonical({ canonical, canonicalLog, batch, kit, element, target
     architecture: null,
     canonical: canonical.map((c) => ({ ...c })),
     canonicalLog: canonicalLog.slice(),
-    log: [...canonicalLog, ...snapped.map((s) => s.line), ...w.stepLines],
+    // the inherited lines describe the other batch's weighing: one line says so
+    log: [
+      ...canonicalLog,
+      `BATCH ${batchG.toFixed(2)} g · the ${canonicalBatchG.toFixed(2)} g bottle, scaled — the lines above describe the ${canonicalBatchG.toFixed(2)} g weighing`,
+      ...snapped.map((s) => s.line),
+      ...w.stepLines,
+    ],
   };
 }
 

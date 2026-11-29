@@ -27,25 +27,41 @@ export function buildAccordFormula({ baseAccord, salt }, { element, phase, perip
   catch (err) { kitGap = `the kit no longer holds this accord — ${err.message}`; }
   // Batch lock (spec §3 G4): the 10 g bottle is the 7 g bottle, scaled. The
   // small batch compiles normally; the large one is weighed from the small
-  // batch's settled neat % (canonical mode) and keeps its architecture and
-  // drops. A small batch that is infeasible leaves the large one to compile
-  // on its own.
+  // batch's settled neat % (canonical mode) and keeps its architecture, drops
+  // and snaps (its SNAP lines join the inherited log, before the BATCH line).
+  // A small batch that is infeasible leaves the large one to compile on its
+  // own. canonical / canonicalLog are a compile-time handoff only: their
+  // full-precision neat % carry the salt's /CHAOS drift, so they never reach
+  // the stored (signed) formula.
   const batches = {};
-  const compile = (batch, lock) => {
+  let lock = null;
+  const compile = (batch, from) => {
     if (kitGap) return { state: 'infeasible', reason: kitGap, batch: { grams: batch.grams, vialMl: batch.vialMl } };
     try {
       const f = computeFormula({
         baseAccord, salt, batch, kit, modulators: { ...modulators, labels: m.labels },
-        ...(lock ? { canonical: lock.canonical, canonicalLog: lock.canonicalLog } : {}),
+        ...(from ? {
+          canonical: from.canonical,
+          canonicalLog: [...from.canonicalLog, ...from.log.filter((l) => l.startsWith('SNAP '))],
+          canonicalBatchG: from.batch.grams,
+        } : {}),
       });
-      return { state: 'ok', ...f, ...(lock ? { architecture: lock.architecture, dropped: lock.dropped } : {}) };
+      const stored = { ...f };
+      delete stored.canonical;
+      delete stored.canonicalLog;
+      if (!from) lock = f;
+      return {
+        state: 'ok',
+        ...stored,
+        ...(from ? { architecture: from.architecture, dropped: from.dropped, snapped: [...from.snapped, ...f.snapped] } : {}),
+      };
     } catch (err) {
       if (!(err instanceof FormulaInfeasible)) throw err;
       return { state: 'infeasible', reason: err.message, batch: { grams: batch.grams, vialMl: batch.vialMl } };
     }
   };
   batches.small = compile(BATCHES.small, null);
-  batches.large = compile(BATCHES.large, batches.small.state === 'ok' ? batches.small : null);
+  batches.large = compile(BATCHES.large, lock);
   const anyOk = Object.values(batches).some((b) => b.state === 'ok');
   return {
     v: FORMULA_V,
