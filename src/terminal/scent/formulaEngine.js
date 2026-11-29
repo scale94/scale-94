@@ -16,9 +16,13 @@
 //   → (only if the batch overfills: snapToNeatFloor, then weigh again)
 //   → assemble (+ strength guard)
 //
+// Batch lock (spec §3 G4): a result carries `canonical` (its settled neat %
+// per row) and `canonicalLog`; computeFormula given those skips everything up
+// to and including settle and weighs the same rows at its own batch size.
+//
 // The log carries exactly one line per source (ELEMENT, /SOL, /LUNAR, /CHAOS),
-// then ARCHITECTURE, prune, scaffold, damp / space, IFRA route, snap, IFRA
-// step-down and drop-out lines. A line that names where mass went names the
+// then ARCHITECTURE, prune, scaffold, damp / space, IFRA route, drop-out,
+// snap and IFRA step-down lines (the batch's own weighing last). A line that names where mass went names the
 // rows that hold it in the bottle (drop heirs followed to the end).
 //
 // No dead-ends (chess board spec §5.4): the engine adds or routes mass only to
@@ -868,9 +872,18 @@ export function ifraStepDown(rows, grams, stocks, active, batchG, limits = ifraL
 
 // ── assemble ────────────────────────────────────────────────────────────────
 
-export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
+// canonical / canonicalLog (batch lock, spec §3 G4): another batch's
+// result.canonical and result.canonicalLog; this batch is then that batch,
+// scaled (computeCanonical).
+export function computeFormula({ baseAccord, salt, modulators, batch, kit, canonical: lockRows = null, canonicalLog: lockLog = null }) {
   validate(modulators, batch, salt);
   const { element, restWeeks, solTilt, chaosReach } = modulators;
+  if (!isAbsent(lockRows)) {
+    if (!Array.isArray(lockRows) || lockRows.length === 0 || !Array.isArray(lockLog)) {
+      throw new RangeError('canonical must be a non-empty array, with its canonicalLog');
+    }
+    return computeCanonical({ canonical: lockRows, canonicalLog: lockLog, batch, kit, element, targetPct: TARGET_PCT[element], restWeeks });
+  }
   // P3 ruling 4: a label names the reading inside its source's line; the
   // numbers after the arrow stay the engine's own.
   const labels = modulators.labels || {};
@@ -941,11 +954,7 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     clampEntries.push(...tally.entries);
     exempt = tally.exempt;
     exempt.forEach((x, i) => { if (x) ceilPct[i] = Infinity; });
-    const rounded = roundWeighed(rows, s.neat, s.stocks, s.active, batchG, limits, ceilPct);
-    const step = ifraStepDown(rows, rounded, s.stocks, s.active, batchG, limits);
-    const held = ceilingStepDown(rows, step.grams, s.stocks, s.active, ceilPct);
-    const g = bandRepair(rows, held, s.stocks, s.active, batchG, targetPct, limits, ceilPct);
-    return { ...s, stepLines: step.lines, grams: g };
+    return { ...s, ...weighSettled(rows, s, batchG, targetPct, limits, ceilPct) };
   };
   // routes, reserve activations and drop heirs are kept from the first settle
   // that made them: a re-settle after a snap starts from grams already routed
@@ -963,18 +972,207 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     for (const [j, what] of s.activations) if (!activationOf.has(j)) activationOf.set(j, what);
     for (const d of s.dropped) if (!heirsOf.has(d.index)) heirsOf.set(d.index, d.heirs);
   };
-  let w = weigh(neat0);
+  const { w, snapped } = snapWhileOverfilled(rows, weigh(neat0), batchG, limits, ceilPct, weigh);
+  const { active, dropped, stepLines } = w;
+  const bottle = assembleBottle(rows, w, batchG, targetPct, limits);
+
+  // Log honesty (Task 3 review m2): a row named as taking mass may itself have
+  // dropped later and passed it on; every line names where the mass ended up,
+  // following drop heirs to rows still in the bottle.
+  const finalHolders = (indices) => {
+    const out = [];
+    const seen = new Set();
+    const walk = (j) => {
+      if (seen.has(j)) return;
+      seen.add(j);
+      if (active[j]) { out.push(j); return; }
+      for (const h of heirsOf.get(j) ?? []) walk(h);
+    };
+    for (const j of indices) walk(j);
+    return out.sort((x, y) => x - y);
+  };
+  const namesOf = (indices) => finalHolders(indices).map((j) => rows[j].material.name);
+  const routeLines = new Set();
+  for (const { standard, taker } of routesSeen.values()) {
+    const to = namesOf([taker]);
+    if (to.length) routeLines.add(`ROUTE IFRA ${standard} held → excess to ${to.join(' and ')}`);
+  }
+  // one line per clamped row: a later hold of the same row joins its takers
+  // (and its final residual) to the first record
+  const merged = [];
+  const dampOf = new Map();
+  for (const e of clampEntries) {
+    const prev = e.kind === 'DAMP' ? dampOf.get(e.index) : undefined;
+    if (!prev) {
+      const copy = { ...e, takers: [...(e.takers ?? [])] };
+      merged.push(copy);
+      if (e.kind === 'DAMP') dampOf.set(e.index, copy);
+      continue;
+    }
+    for (const j of e.takers) if (!prev.takers.includes(j)) prev.takers.push(j);
+    if (e.stays != null) prev.stays = e.stays;
+  }
+  const clampLines = merged.map((e) => clampLine(e, rows, namesOf));
+  const dropLines = dropped.map((d) => {
+    const r = rows[d.index];
+    const heirs = namesOf(heirsOf.get(d.index) ?? d.heirs);
+    return `DROP ${r.material.name} · ${d.reason} → its share goes to ${heirs.join(' and ')}`;
+  });
+  const reserveLines = [...activationOf]
+    .filter(([j]) => active[j])
+    .map(([j, what]) => `SCAFFOLD ${rows[j].material.name} takes ${what} in the ${rows[j].layer}`);
+  const raiseLines = [...raisedOf]
+    .filter(([j]) => active[j])
+    .map(([j, takenG]) => `SCAFFOLD ${rows[j].material.name} raised to its smallest weighable dose — the rest of the ${rows[j].layer} gives up ${takenG < 0.0001 ? '< 0.0001' : takenG.toFixed(4)} g`);
+
+  // Batch lock (G4): everything up to this batch's own weighing (snap, IFRA
+  // step-down) is the accord's composition, shared by both batches. Drop
+  // lines are settle's, so they sit before the weighing lines.
+  const canonicalLog = [
+    `ELEMENT ${element} → ${TYPE_NAMES[element]} · ${targetPct.toFixed(1)}% concentrate`,
+    solLine,
+    `${named('/LUNAR', labels.lunar)} ${restWeeks} weeks in the dark`,
+    chaosLine,
+    ...comp.lines,
+    ...scaffold.lines,
+    ...clampLines,
+    ...routeLines,
+    ...reserveLines,
+    ...raiseLines,
+    ...dropLines,
+  ];
+  // the settled (pre-rounding) neat % of batch per row in the bottle, with the
+  // ceiling the weighing steps held it to (null: none, or exempt)
+  const canonical = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!active[i]) continue;
+    canonical.push({
+      materialId: rows[i].materialId,
+      layer: rows[i].layer,
+      neatPct: (w.neat[i] / batchG) * 100,
+      ceilPct: ceilPct[i] < Infinity ? ceilPct[i] : null,
+    });
+  }
+
+  return {
+    element,
+    targetPct,
+    actualPct: bottle.actualPct,
+    batch: { grams: batch.grams, vialMl: batch.vialMl },
+    fillMl: batchG / ETHANOL_G_PER_ML,
+    rows: bottle.rows,
+    alcoholGrams: bottle.alcoholGrams,
+    designSplit: { top: designSplit.top, heart: designSplit.heart, base: designSplit.base },
+    weighedSplit: weighedSplitOf(bottle.rows),
+    restWeeks,
+    ifra: bottle.ifra,
+    dropped: dropped.map(({ materialId, reason }) => ({ materialId, reason })),
+    snapped: snapped.map(({ materialId, fromStock, fromGrams, takenG }) => ({ materialId, fromStock, fromGrams, takenG })),
+    architecture: {
+      regime: arch.regime, template: comp.template?.id ?? null, hero: comp.hero, cosTheta: arch.cosTheta,
+    },
+    canonical,
+    canonicalLog,
+    log: [...canonicalLog, ...snapped.map((s) => s.line), ...stepLines],
+  };
+}
+
+// ── shared weighing tail ────────────────────────────────────────────────────
+
+// Settled neat → weighed grams: roundWeighed → ifraStepDown → ceilingStepDown
+// → bandRepair. s: { neat, stocks, active }.
+function weighSettled(rows, s, batchG, targetPct, limits, ceilPct) {
+  const rounded = roundWeighed(rows, s.neat, s.stocks, s.active, batchG, limits, ceilPct);
+  const step = ifraStepDown(rows, rounded, s.stocks, s.active, batchG, limits);
+  const held = ceilingStepDown(rows, step.grams, s.stocks, s.active, ceilPct);
+  const grams = bandRepair(rows, held, s.stocks, s.active, batchG, targetPct, limits, ceilPct);
+  return { stepLines: step.lines, grams };
+}
+
+// Only while the weighed batch overfills: snap a row to the neat floor and
+// weigh again (reweigh(neat, pinned) → a fresh weighing). Returns { w, snapped }.
+function snapWhileOverfilled(rows, w0, batchG, limits, ceilPct, reweigh) {
+  let w = w0;
   const snapped = [];
   for (let iter = 0; iter < rows.length; iter++) {
     const weighed = w.grams.reduce((sum, g, i) => sum + (w.active[i] ? g : 0), 0);
     if (round2(batchG - weighed) >= 0) break;
     const snap = snapToNeatFloor(rows, w, batchG, limits, new Set(snapped.map((x) => x.index)), ceilPct);
-    if (!snap) break; // nothing can snap: assemble throws the overfill below
+    if (!snap) break; // nothing can snap: assembleBottle throws the overfill
     snapped.push(snap.record);
-    w = weigh(snap.neat, new Set(snapped.map((x) => x.index)));
+    w = reweigh(snap.neat, new Set(snapped.map((x) => x.index)));
   }
-  const { active, stocks, dropped, stepLines, grams } = w;
+  return { w, snapped };
+}
 
+// ── batch lock: the canonical (scaled neat %) mode (spec §3 G4) ─────────────
+
+// The large batch is the small batch, scaled: the rows are the small batch's
+// canonical rows, neat = neatPct / 100 × batchG, stock = selectStock, then
+// the shared weighing tail and the snap. Architecture, composition, the
+// ceiling clamp and settle are skipped: a row scaled up weighs more than its
+// small-batch twin, so it always finds a stock. architecture and dropped are
+// the small batch's (the caller copies them).
+function computeCanonical({ canonical, canonicalLog, batch, kit, element, targetPct, restWeeks }) {
+  const batchG = batch.grams;
+  const byId = new Map(kit.map((m) => [m.id, m]));
+  const rows = canonical.map(({ materialId, layer, neatPct }) => {
+    const material = byId.get(materialId);
+    if (!material) throw new RangeError(`material not in kit: ${materialId}`);
+    if (material.layer !== layer) throw new RangeError(`bad layer on ${materialId}`);
+    if (!(neatPct > 0)) throw new RangeError(`canonical neatPct must be positive on ${materialId}`);
+    const stocks = [...material.stocks].sort((a, b) => b - a);
+    return { materialId, parts: neatPct, material, layer, stocks };
+  });
+  const limits = ifraLimits(rows);
+  const ceilPct = canonical.map((c) => (isFiniteNumber(c.ceilPct) ? c.ceilPct : Infinity));
+  const weigh = (neat) => {
+    const active = rows.map(() => true);
+    const stocks = rows.map((r, i) => {
+      const s = selectStock(r.stocks, neat[i]);
+      if (s === null) {
+        // never expected (a scaled-up row weighs more): a broken lock is named, never hidden
+        throw new FormulaInfeasible(`batch lock: ${r.materialId} cannot be weighed in the ${batchG.toFixed(2)} g batch`,
+          { layer: r.layer, materialId: r.materialId });
+      }
+      return s;
+    });
+    const s = { active, neat, stocks };
+    return { ...s, ...weighSettled(rows, s, batchG, targetPct, limits, ceilPct) };
+  };
+  const neat0 = canonical.map((c) => (c.neatPct / 100) * batchG);
+  const { w, snapped } = snapWhileOverfilled(rows, weigh(neat0), batchG, limits, ceilPct, weigh);
+  const bottle = assembleBottle(rows, w, batchG, targetPct, limits);
+  const sums = { top: 0, heart: 0, base: 0 };
+  for (const c of canonical) sums[c.layer] += c.neatPct;
+  const total = sums.top + sums.heart + sums.base;
+  return {
+    element,
+    targetPct,
+    actualPct: bottle.actualPct,
+    batch: { grams: batch.grams, vialMl: batch.vialMl },
+    fillMl: batchG / ETHANOL_G_PER_ML,
+    rows: bottle.rows,
+    alcoholGrams: bottle.alcoholGrams,
+    designSplit: { top: (sums.top / total) * 100, heart: (sums.heart / total) * 100, base: (sums.base / total) * 100 },
+    weighedSplit: weighedSplitOf(bottle.rows),
+    restWeeks,
+    ifra: bottle.ifra,
+    dropped: [],
+    snapped: snapped.map(({ materialId, fromStock, fromGrams, takenG }) => ({ materialId, fromStock, fromGrams, takenG })),
+    architecture: null,
+    canonical: canonical.map((c) => ({ ...c })),
+    canonicalLog: canonicalLog.slice(),
+    log: [...canonicalLog, ...snapped.map((s) => s.line), ...w.stepLines],
+  };
+}
+
+// ── assemble ────────────────────────────────────────────────────────────────
+
+// The weighed bottle: its rows, IFRA entries, strength (guarded) and ethanol
+// (an overfill throws). w: { active, stocks, grams }.
+function assembleBottle(rows, w, batchG, targetPct, limits) {
+  const { active, stocks, grams } = w;
   const outRows = [];
   const ifra = [];
   let neatSum = 0;
@@ -1026,90 +1224,5 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     );
   }
 
-  // Log honesty (Task 3 review m2): a row named as taking mass may itself have
-  // dropped later and passed it on; every line names where the mass ended up,
-  // following drop heirs to rows still in the bottle.
-  const finalHolders = (indices) => {
-    const out = [];
-    const seen = new Set();
-    const walk = (j) => {
-      if (seen.has(j)) return;
-      seen.add(j);
-      if (active[j]) { out.push(j); return; }
-      for (const h of heirsOf.get(j) ?? []) walk(h);
-    };
-    for (const j of indices) walk(j);
-    return out.sort((x, y) => x - y);
-  };
-  const namesOf = (indices) => finalHolders(indices).map((j) => rows[j].material.name);
-  const routeLines = new Set();
-  for (const { standard, taker } of routesSeen.values()) {
-    const to = namesOf([taker]);
-    if (to.length) routeLines.add(`ROUTE IFRA ${standard} held → excess to ${to.join(' and ')}`);
-  }
-  // one line per clamped row: a later hold of the same row joins its takers
-  // (and its final residual) to the first record
-  const merged = [];
-  const dampOf = new Map();
-  for (const e of clampEntries) {
-    const prev = e.kind === 'DAMP' ? dampOf.get(e.index) : undefined;
-    if (!prev) {
-      const copy = { ...e, takers: [...(e.takers ?? [])] };
-      merged.push(copy);
-      if (e.kind === 'DAMP') dampOf.set(e.index, copy);
-      continue;
-    }
-    for (const j of e.takers) if (!prev.takers.includes(j)) prev.takers.push(j);
-    if (e.stays != null) prev.stays = e.stays;
-  }
-  const clampLines = merged.map((e) => clampLine(e, rows, namesOf));
-  const dropLines = dropped.map((d) => {
-    const r = rows[d.index];
-    const heirs = namesOf(heirsOf.get(d.index) ?? d.heirs);
-    return `DROP ${r.material.name} · ${d.reason} → its share goes to ${heirs.join(' and ')}`;
-  });
-  const reserveLines = [...activationOf]
-    .filter(([j]) => active[j])
-    .map(([j, what]) => `SCAFFOLD ${rows[j].material.name} takes ${what} in the ${rows[j].layer}`);
-  const raiseLines = [...raisedOf]
-    .filter(([j]) => active[j])
-    .map(([j, takenG]) => `SCAFFOLD ${rows[j].material.name} raised to its smallest weighable dose — the rest of the ${rows[j].layer} gives up ${takenG < 0.0001 ? '< 0.0001' : takenG.toFixed(4)} g`);
-
-  const snapLines = snapped.map((s) => s.line);
-
-  const log = [
-    `ELEMENT ${element} → ${TYPE_NAMES[element]} · ${targetPct.toFixed(1)}% concentrate`,
-    solLine,
-    `${named('/LUNAR', labels.lunar)} ${restWeeks} weeks in the dark`,
-    chaosLine,
-    ...comp.lines,
-    ...scaffold.lines,
-    ...clampLines,
-    ...routeLines,
-    ...reserveLines,
-    ...raiseLines,
-    ...snapLines,
-    ...stepLines,
-    ...dropLines,
-  ];
-
-  return {
-    element,
-    targetPct,
-    actualPct,
-    batch: { grams: batch.grams, vialMl: batch.vialMl },
-    fillMl: batchG / ETHANOL_G_PER_ML,
-    rows: outRows,
-    alcoholGrams,
-    designSplit: { top: designSplit.top, heart: designSplit.heart, base: designSplit.base },
-    weighedSplit: weighedSplitOf(outRows),
-    restWeeks,
-    ifra,
-    dropped: dropped.map(({ materialId, reason }) => ({ materialId, reason })),
-    snapped: snapped.map(({ materialId, fromStock, fromGrams, takenG }) => ({ materialId, fromStock, fromGrams, takenG })),
-    architecture: {
-      regime: arch.regime, template: comp.template?.id ?? null, hero: comp.hero, cosTheta: arch.cosTheta,
-    },
-    log,
-  };
+  return { rows: outRows, ifra, actualPct, alcoholGrams };
 }

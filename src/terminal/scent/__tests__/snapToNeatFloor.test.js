@@ -52,13 +52,14 @@ describe('snap to the neat floor', () => {
     expectWeighedSplitInBands(f);
   });
 
-  it('logs each snap after /CHAOS and its route lines, before step / drop lines, naming the stock and the overfill', () => {
+  // batch lock (Task 5): drop lines are settle's, so they precede the batch's own weighing (snap, IFRA step-down)
+  it('logs each snap after /CHAOS and its route / drop lines, before step lines, naming the stock and the overfill', () => {
     const f = run('EARTH', 2);
     expect(f.snapped).toHaveLength(1);
     const at = f.log.findIndex((l) => l.startsWith('SNAP'));
     expect(f.log[3]).toMatch(/^\/CHAOS/);
-    for (const l of f.log.slice(4, at)) expect(l).toMatch(/^(ARCHITECTURE|PRUNE|SCAFFOLD|DAMP|SPACE|ROUTE) /);
-    for (const l of f.log.slice(at + 1)) expect(l).toMatch(/^(IFRA|DROP) /);
+    for (const l of f.log.slice(4, at)) expect(l).toMatch(/^(ARCHITECTURE|PRUNE|SCAFFOLD|DAMP|SPACE|ROUTE|DROP) /);
+    for (const l of f.log.slice(at + 1)) expect(l).toMatch(/^IFRA /);
     const [s] = f.snapped;
     expect(f.log[at]).toBe(
       `SNAP Fixture ${s.materialId.slice(8)} → 0.05 g crystals · from its 1% stock it weighed ${s.fromGrams.toFixed(2)} g`

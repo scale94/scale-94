@@ -25,19 +25,27 @@ export function buildAccordFormula({ baseAccord, salt }, { element, phase, perip
   let kitGap = null;
   try { joinAccord(baseAccord, kit); }
   catch (err) { kitGap = `the kit no longer holds this accord — ${err.message}`; }
+  // Batch lock (spec §3 G4): the 10 g bottle is the 7 g bottle, scaled. The
+  // small batch compiles normally; the large one is weighed from the small
+  // batch's settled neat % (canonical mode) and keeps its architecture and
+  // drops. A small batch that is infeasible leaves the large one to compile
+  // on its own.
   const batches = {};
-  for (const [name, batch] of Object.entries(BATCHES)) {
-    if (kitGap) {
-      batches[name] = { state: 'infeasible', reason: kitGap, batch: { grams: batch.grams, vialMl: batch.vialMl } };
-      continue;
-    }
+  const compile = (batch, lock) => {
+    if (kitGap) return { state: 'infeasible', reason: kitGap, batch: { grams: batch.grams, vialMl: batch.vialMl } };
     try {
-      batches[name] = { state: 'ok', ...computeFormula({ baseAccord, salt, batch, kit, modulators: { ...modulators, labels: m.labels } }) };
+      const f = computeFormula({
+        baseAccord, salt, batch, kit, modulators: { ...modulators, labels: m.labels },
+        ...(lock ? { canonical: lock.canonical, canonicalLog: lock.canonicalLog } : {}),
+      });
+      return { state: 'ok', ...f, ...(lock ? { architecture: lock.architecture, dropped: lock.dropped } : {}) };
     } catch (err) {
       if (!(err instanceof FormulaInfeasible)) throw err;
-      batches[name] = { state: 'infeasible', reason: err.message, batch: { grams: batch.grams, vialMl: batch.vialMl } };
+      return { state: 'infeasible', reason: err.message, batch: { grams: batch.grams, vialMl: batch.vialMl } };
     }
-  }
+  };
+  batches.small = compile(BATCHES.small, null);
+  batches.large = compile(BATCHES.large, batches.small.state === 'ok' ? batches.small : null);
   const anyOk = Object.values(batches).some((b) => b.state === 'ok');
   return {
     v: FORMULA_V,
