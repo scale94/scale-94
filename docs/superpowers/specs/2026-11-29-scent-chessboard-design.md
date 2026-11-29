@@ -20,19 +20,36 @@ Every card the collider can reach (all ordered domain pairs × 8 dominant famili
 novelty {0.3, 0.7} × animalic {0.2, 0.6} × polarity {0.4, 0.8} → 1,584 unique cards),
 × 4 elements × 2 batches = 12,672 formulas, salt fixed, no /SOL or /CHAOS reading:
 
-| Finding | Count |
-|---|---|
-| FormulaInfeasible | 817 (6.4 %) |
-| · accord has no top row | 256 |
-| · eugenol heart cap, no uncapped heart row | 177 |
-| · citral standard binds every top row | 170 |
-| · accord has no heart row | 88 |
-| · every top row dropped | 69 |
-| · overfill (cis-3-hexenol / decanal / galbanum dilute rows) | 51 |
-| · cashmeran base cap | 6 |
-| Compiled formulas with ≥ 1 material over the research soft cap | 11,785 of 11,855 (99.4 %) |
-| Compiled formulas with transparent carriers (T1) < 22 % of concentrate | 7,403 (62 %) |
-| Element runs where the 7 g and 10 g bottles hold different materials | 3,507 of 6,336 (55 %) |
+| Finding | Before (2026-11-28) | After: sweep (MIDDLEGAME) | After: forced AVANT_GARDE | After: forced GRANDMASTER | After: forced MIDDLEGAME |
+|---|---|---|---|---|---|
+| Formulas compiled (of 12,672) | 11,855 | 12,672 | 12,672 | 12,672 | 12,672 |
+| FormulaInfeasible | 817 (6.4 %) | 0 | 0 | 0 | 0 |
+| · sub-reasons (no top row, eugenol heart cap, citral binds top, no heart row, every top dropped, overfill, cashmeran base cap) | 256 / 177 / 170 / 88 / 69 / 51 / 6 | none | none | none | none |
+| Compiled formulas with ≥ 1 material over its ceiling | 11,785 (99.4 %, research soft cap) | 328 (2.6 %) | 297 (2.3 %) | 186 (1.5 %) | 328 (2.6 %) |
+| · of which held by the "no carrier headroom" exception | n/a | 328 | 297 | 186 | 328 |
+| · over its ceiling with no exception | n/a | 0 | 0 | 0 | 0 |
+| Compiled formulas with T1 < 22 % of concentrate | 7,403 (62 %) | 0 | 5 (0.04 %) | 0 | 0 |
+| · with T1 below the regime floor (within one grain) | n/a | 0 | 0 | 0 | 0 |
+| Element runs where the 7 g and 10 g bottles hold different materials (of 6,336), batches compiled independently | 3,507 (55 %) | 3,709 (59 %) | 3,666 (58 %) | 3,877 (61 %) | 3,709 (59 %) |
+| · same runs through the shipped batch lock (`buildAccordFormula`) | n/a | 0 | n/a | n/a | n/a |
+
+Method of the after columns (measured 2026-11-29, branch feature/scent-chessboard):
+the same 1,584 cards × 4 elements × 2 batches = 12,672 formulas, salt fill 128, no /SOL
+or /CHAOS reading. Cards carry no geometry in the sweep, so it runs entirely as
+MIDDLEGAME (hence its columns equal the forced MIDDLEGAME ones); each forced column
+re-compiles all 12,672 with a geometry whose cos θ is the midpoint of that regime's band
+(from `REGIME_COS`). "Over its ceiling" is measured for every tier, as the engine now
+enforces them (`softCapConcPct` × the regime's hero / non-hero factor for shouts), in the
+weighed bottle, with a tolerance of one 0.01 g grain of that row's stock; the before
+figure was against the research soft cap, so the two are not like for like. All
+remaining over-ceiling formulas are the documented "no carrier headroom" exception (the
+row's DAMP line says no carrier had room). T1 is measured against 22 % of the weighed
+concentrate, and against the regime floor (balsamic floor when the balsamic share is
+≥ 20 %) within one grain. The 7 g / 10 g divergence row compiles each batch on its own, as
+the before figure did: it did not fall (the engine settles each batch independently), the
+batch lock removes it where it matters. Compiling through `buildAccordFormula` (small
+batch first, large weighed from its settled neat %) gives 0 of 6,336 runs with different
+materials, and 0 runs with an infeasible small batch.
 
 Root causes:
 
