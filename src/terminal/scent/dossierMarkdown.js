@@ -3,7 +3,7 @@
 // signature in fenced blocks, so /CRYPTOGRAPHY verifies a .md as it does a .html.
 // The payload is one line of canonical JSON, so it can never close its fence.
 import { parseDossierPayload, SIGN_LINES } from './dossierPayload.js';
-import { SAFETY_FACTS, SAFETY_PROSE } from './dossier.js';
+import { SAFETY_FACTS, SAFETY_PROSE, formatShare } from './dossier.js';
 import { TYPE_NAMES } from './formulaEngine.js';
 import { MATERIALS } from './materials.js';
 
@@ -49,7 +49,7 @@ export function dossierMarkdown(payloadString, signature, batchKey = 'small') {
 
   out.push('## The accord, as the card dreamed it', '');
   for (const n of f.notes ?? []) {
-    const ms = n.materials.map((m) => `${materialName(m.materialId)} ${(m.parts * 100).toFixed(0)}%`).join(' · ');
+    const ms = n.materials.map((m) => `${materialName(m.materialId)} ${formatShare(m.parts)}`).join(' · ');
     out.push(`- **${n.note}** (${n.cardLayer}) → ${ms}`);
   }
   out.push('');

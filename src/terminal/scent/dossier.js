@@ -36,6 +36,18 @@ export const SAFETY_PROSE = 'You are working with high-proof ethanol (flash poin
 
 const LEGACY_LINE = 'UNSIGNED — compiled before the dossier was signed';
 
+// Share of a note's total (a fraction). Trace materials never print as 0%:
+// ≥ 5 % whole, ≥ 1 % one decimal, ≥ 0.01 % two decimals, anything smaller "<0.01%".
+// Exactly 0 keeps the old whole-number form ("0%"); baseAccord never emits a zero part.
+export function formatShare(fraction) {
+  const pct = fraction * 100;
+  if (fraction >= 0.05) return `${pct.toFixed(0)}%`;
+  if (fraction >= 0.01) return `${pct.toFixed(1)}%`;
+  if (fraction >= 0.0001) return `${pct.toFixed(2)}%`;
+  if (fraction > 0) return '<0.01%';
+  return `${pct.toFixed(0)}%`;
+}
+
 /** JSON text that can sit inside <script type="application/json"> and never close it. */
 export function jsonForScript(jsonString) {
   // The separators are built from char codes so this source stays pure ASCII.
@@ -127,7 +139,7 @@ ${typeof p.pair === 'string' ? `<div class="sub" data-part="pair">${esc(p.pair)}
 
 function accord(f) {
   const notes = (f.notes ?? []).map((n) => {
-    const ms = n.materials.map((m) => `${NAME_BY_ID.get(m.materialId) ?? m.materialId} ${(m.parts * 100).toFixed(0)}%`).join(' · ');
+    const ms = n.materials.map((m) => `${NAME_BY_ID.get(m.materialId) ?? m.materialId} ${formatShare(m.parts)}`).join(' · ');
     return `<div class="note ${esc(n.cardLayer)}"><span class="n">${esc(n.note)}</span> <span class="muted">→</span> <span class="m">${esc(ms)}</span></div>`;
   }).join('\n');
   return `<section data-section="accord"><h2>The accord, as the card dreamed it</h2>

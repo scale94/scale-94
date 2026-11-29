@@ -5,6 +5,7 @@
 // read from the stored formula; nothing here computes chemistry.
 import { useState } from 'react';
 import { TYPE_NAMES } from '../scent/formulaEngine';
+import { formatShare } from '../scent/dossier';
 import { MATERIALS } from '../scent/materials';
 import { LAYER_HEX, GOLD_HEX } from '../mercury/AccordReveal';
 
@@ -124,7 +125,7 @@ export default function FormulaBench({ formula, onExport = null }) {
             <span className="font-sans" style={{ color: LAYER_HEX[n.cardLayer] ?? ASH }}>{n.note}</span>
             <span style={{ color: MUTED }}> → </span>
             <span style={{ color: ASH }}>
-              {n.materials.map((m) => `${NAME_BY_ID.get(m.materialId) ?? m.materialId} ${(m.parts * 100).toFixed(0)}%`).join(' · ')}
+              {n.materials.map((m) => `${NAME_BY_ID.get(m.materialId) ?? m.materialId} ${formatShare(m.parts)}`).join(' · ')}
             </span>
           </div>
         ))}

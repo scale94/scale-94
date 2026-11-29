@@ -1,10 +1,10 @@
 // The dossier (spec §9; P4 Task 3). Parsed with jsdom's DOMParser.
 import { describe, it, expect, beforeAll } from 'vitest';
-import { renderDossier, jsonForScript, SAFETY_FACTS, SAFETY_PROSE } from '../dossier.js';
+import { renderDossier, jsonForScript, SAFETY_FACTS, SAFETY_PROSE, formatShare } from '../dossier.js';
 import { escapeHtml } from '../escapeHtml.js';
 import { buildDossierPayload } from '../dossierPayload.js';
 import { canonicalJson } from '../../lib/canonicalJson.js';
-import { compileFixtureArtifact, FIXTURE_SIGNER, REAL_CARD } from './accordFixture.js';
+import { compileFixtureArtifact, FIXTURE_SIGNER, REAL_CARD, violetLeafArtifact } from './accordFixture.js';
 import { expectEveryNumberFromFormula } from './formulaNumbers.js';
 
 const FP = FIXTURE_SIGNER.fp;
@@ -201,5 +201,25 @@ describe('the collided pair under the title', () => {
     expect(withPair(undefined).querySelector('[data-part="pair"]')).toBeNull();
     expect(JSON.parse(buildDossierPayload(artifact, 'X', null))).not.toHaveProperty('pair');
     expect(buildDossierPayload({ ...artifact, collision: { cardName: 'X', pair: null } }, 'X', null)).toBe(buildDossierPayload(artifact, 'X', null));
+  });
+});
+
+describe('formatShare — trace materials print their share, never 0%', () => {
+  it('whole, one-decimal, two-decimal and <0.01% bands', () => {
+    expect(formatShare(0.003736)).toBe('0.37%');
+    expect(formatShare(0.042)).toBe('4.2%');
+    expect(formatShare(0.4)).toBe('40%');
+    expect(formatShare(0.00001)).toBe('<0.01%');
+  });
+
+  it('a Violet Leaf dossier prints its trace share, never " 0%"', () => {
+    const va = violetLeafArtifact(artifact);
+    const trace = va.formula.notes[0].materials.find((m) => m.materialId === 'methyl_octine_carbonate');
+    expect(trace.parts).toBeLessThan(0.05);
+    const p = buildDossierPayload(va, REAL_CARD.name, FIXTURE_SIGNER);
+    const h = renderDossier({ payloadString: p, signature: SIG, batchKey: 'small', fonts: FONTS });
+    const accord = parse(h).querySelector('[data-section="accord"]').textContent;
+    expect(accord).toContain(formatShare(trace.parts));
+    expect(accord).not.toMatch(/ 0%/);
   });
 });

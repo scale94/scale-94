@@ -48,3 +48,12 @@ export const FIXTURE_SIGNER = Object.freeze({
   ek: Buffer.from(Uint8Array.from({ length: 1184 }, (_, i) => i % 241)).toString('base64'),
   fp: ENVELOPE_META.fp,
 });
+
+// Trace materials (Task 6): the artifact's formula carries one Violet Leaf note,
+// its parts normalised the way baseAccord normalises them.
+export function violetLeafArtifact(artifact) {
+  const mats = NOTE_MATERIALS['Violet Leaf'];
+  const total = mats.reduce((sum, m) => sum + m.parts, 0);
+  const materials = mats.map(({ materialId, parts }) => ({ materialId, parts: parts / total }));
+  return { ...artifact, formula: { ...artifact.formula, notes: [{ note: 'Violet Leaf', cardLayer: 'heart', materials }] } };
+}

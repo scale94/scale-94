@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { dossierMarkdown, dossierFilename } from '../dossierMarkdown.js';
 import { buildDossierPayload } from '../dossierPayload.js';
-import { SAFETY_FACTS, SAFETY_PROSE } from '../dossier.js';
-import { compileFixtureArtifact, FIXTURE_SIGNER, REAL_CARD } from './accordFixture.js';
+import { SAFETY_FACTS, SAFETY_PROSE, formatShare } from '../dossier.js';
+import { compileFixtureArtifact, FIXTURE_SIGNER, REAL_CARD, violetLeafArtifact } from './accordFixture.js';
 
 const SIG = { state: 'signed', alg: 'ML-DSA-65', sig: 'c2ln', sigBytes: 3309, pkBytes: 1952, fp: FIXTURE_SIGNER.fp };
 let artifact, payloadString, md;
@@ -59,5 +59,16 @@ describe('dossierMarkdown — the collided pair at the top', () => {
     expect(dossierFilename(artifact, 'small', 'html', '☿×MYCEL')).toBe(`quintessence-☿×MYCEL-${h}-7g.html`);
     expect(dossierFilename(artifact, 'large', 'md', ' SMOKED: A/B CHIMERA ')).toBe(`quintessence-SMOKED-A-B-CHIMERA-${h}-10g.md`);
     expect(dossierFilename(artifact, 'small', 'md', null)).toBe(`quintessence-${h}-7g.md`);
+  });
+});
+
+describe('dossierMarkdown — trace materials print their share, never 0%', () => {
+  it('a Violet Leaf export prints its trace share, never " 0%"', () => {
+    const va = violetLeafArtifact(artifact);
+    const trace = va.formula.notes[0].materials.find((x) => x.materialId === 'methyl_octine_carbonate');
+    const out = dossierMarkdown(buildDossierPayload(va, REAL_CARD.name, FIXTURE_SIGNER), SIG, 'small');
+    const section = out.slice(out.indexOf('## The accord'), out.indexOf('## The formula'));
+    expect(section).toContain(formatShare(trace.parts));
+    expect(section).not.toMatch(/ 0%/);
   });
 });
