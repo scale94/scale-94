@@ -154,7 +154,7 @@ indole at AIR).
 | Non-hero T4/T5 | — | — | damped to 0.5 × ceiling |
 | Max T4/T5 materials (total / per layer) | 4 / 2 | 3 / 2 | hero + 2 |
 | Register rule | 1 primary + 1 muted (≤ 0.3 × ceiling) | same | hero's register: hero only |
-| T1 transparent floor (% of concentrate) | template's T1 share, ≥ 31 (≥ 24 if balsamic resinoids ≥ 20) | 28 | 22 |
+| T1 transparent floor (% of concentrate) | 31 (24 if balsamic resinoids ≥ 20); the template's own T1 share is not a floor — Woody-Musk's 65.5 % would force a carrier-majority bottle (anti-goal) | 28 | 22 |
 | Layer split | template split, clamped to bands | from the card (as today) | from the card |
 
 Hero = the card's T4/T5 material with the largest raw parts (ties: first row).

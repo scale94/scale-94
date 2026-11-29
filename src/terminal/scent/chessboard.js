@@ -254,7 +254,11 @@ function rescaleLayer(rows, layer, template, byId, lines) {
   const cardParts = Object.fromEntries(GROUPS.map((g) => [g, 0]));
   for (const i of idx) cardParts[groupOf(out[i].materialId)] += out[i].parts;
   const cardTotal = GROUPS.reduce((s, g) => s + cardParts[g], 0);
-  const layerTotal = cardTotal || 1;
+  // a layer the card left empty is filled at 1 % of the card's other parts:
+  // under the template split the layer's parts only set ratios inside it, so
+  // the size is free, and kept small it never dominates a read of parts
+  const otherParts = out.reduce((s, r) => s + (r.layer !== layer ? r.parts : 0), 0);
+  const layerTotal = cardTotal || (otherParts > 0 ? otherParts * 0.01 : 1);
 
   const t = (g) => tShare[g] / tTotal;
   const has = (g) => cardParts[g] > 0;
@@ -291,7 +295,7 @@ function rescaleLayer(rows, layer, template, byId, lines) {
       const at = out.findIndex((r) => r.materialId === x.materialId);
       if (at >= 0) { out[at].parts += parts; continue; }
       const material = byId.get(x.materialId);
-      out.push(newKitRow(material, parts));
+      out.push({ ...newKitRow(material, parts), templateFill: true });
       lines.push(`SCAFFOLD ${material.name} holds the ${g} of the ${layer} — the ${template.name} template asks for it`);
     }
   }
@@ -305,55 +309,39 @@ const BALSAMIC = ['benzoin_siam_resinoid', 'labdanum_resinoid'];
 
 // One clamp record as a log line. names(indices) → the names to print (the
 // engine re-renders these once settle is done, naming where the mass ended up).
+const pctText = (x) => x.toFixed(x < 0.1 ? 3 : 2);
 export function clampLine(e, rows, names = (js) => js.map((j) => rows[j].material.name)) {
   const n = rows[e.index].material.name;
   if (e.kind === 'DAMP_OUT') return `DAMP OUT ${n} · its smallest weighable dose is over its ceiling at ${e.element}`;
   if (e.kind === 'DAMP') {
     const to = names(e.takers);
-    return `DAMP ${n} held at ${e.pct.toFixed(e.pct < 0.1 ? 3 : 2)}% of concentrate (compounding ceiling)${to.length ? ` → excess to ${to.join(' and ')}` : ''}`;
+    if (e.stays != null) {
+      // no carrier of the layer had room left: the residual stays on its row
+      return `DAMP ${n} stays at ${pctText(e.stays)}% of concentrate, over its ${pctText(e.pct)}% ceiling — no carrier in the ${rows[e.index].layer} has headroom it can weigh${to.length ? ` (part of the excess went to ${to.join(' and ')})` : ''}`;
+    }
+    return `DAMP ${n} held at ${pctText(e.pct)}% of concentrate (compounding ceiling)${to.length ? ` → excess to ${to.join(' and ')}` : ''}`;
   }
   return `SPACE ${n} raised to keep ${e.floor}% transparent space`;
 }
 
-// Runs after applyChaos and neatGramsByRow, so /CHAOS drift cannot push a
-// shout over its ceiling (Review Focus 3). rows: the composed rows (reserves
-// included); neat: their neat grams; regime: the regime id; hero: the hero's
-// materialId or null. Ceilings are % of the design concentrate (concentrateG).
-//   1. DAMP OUT: a shout whose smallest weighable dose (0.05 g × weakest stock)
-//      is over its ceiling leaves the bottle; its neat goes to the carriers.
-//   2. DAMP: ceiling = softCapConcPct × factor (heroFactor for the hero,
-//      mutedFactor for a register's muted row, nonHeroFactor otherwise); the
-//      excess goes to the layer's carriers by headroom under their own ceilings,
-//      carriers already in the bottle first, reserves after.
-//   3. SPACE: tier-1 mass is raised to the regime floor (t1Floor, or
-//      t1FloorBalsamic when weighable benzoin + labdanum ≥ 20 % of
-//      concentrate; kept one weighing grain above it, see below) on
-//      hedione (heart) and iso_e_super then ethylene_brassylate (base), split in
-//      proportion to those layers' concentrate, taken from that layer's
-//      non-carrier, non-hero, non-tier-1 rows by their neat (its tier-2/3
-//      carriers only when those run out).
-// IFRA is not this stage's job: settle routes any IFRA excess afterwards.
-// Returns { neat, active, lines, entries, activations, ceilPct }: entries are the
-// records behind lines (clampLine re-renders them), activations maps a reserve
-// index to what it took first, ceilPct each row's ceiling (% of concentrate,
-// Infinity when none) for the weighing steps.
-export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG, limits, opts = {}) {
-  const R = REGIMES[regime] ?? REGIMES.MIDDLEGAME;
-  const element = opts.element ?? '';
-  const neat = neat0.slice();
-  const active = rows.map((r, i) => !r.reserve || neat[i] > 0);
-  const entries = [];
-  const activations = new Map();
-  const nameOf = (i) => rows[i].material.name;
+// Shared by clampToCeilings and the engine's hold after settle: ceilings in
+// grams of the design concentrate and the carrier hand-off.
+//   ceiling(i) = softCapConcPct × factor / 100 × concentrateG; factor is
+//   heroFactor for the hero, mutedFactor for a register's muted row,
+//   nonHeroFactor for any other shout, 1 for every other row (spec §5.4: every
+//   row, carriers included). A row with no profile (fixtures) has none.
+function ceilingTools(rows, neat, active, concentrateG, R, hero, activations) {
   const capG = (i) => {
     const p = profileOf(rows[i].materialId);
     return p ? (p.softCapConcPct / 100) * concentrateG : Infinity;
   };
   const factor = (i) => {
+    if (!isShout(rows[i].materialId)) return 1;
     if (rows[i].materialId === hero) return R.heroFactor;
     return rows[i].muted ? R.mutedFactor : R.nonHeroFactor;
   };
   const ceilingG = (i) => capG(i) * factor(i);
+  const ceilingPct = (i) => (profileOf(rows[i].materialId) ? profileOf(rows[i].materialId).softCapConcPct * factor(i) : Infinity);
   const smallestG = (i) => MIN_WEIGH_G * rows[i].stocks[rows[i].stocks.length - 1];
   const take = (j, g, what) => {
     neat[j] += g;
@@ -362,23 +350,32 @@ export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG,
       if (rows[j].reserve && !activations.has(j)) activations.set(j, what);
     }
   };
-  // grams from row i to its layer's carriers by headroom; returns the takers
+  const poolOf = (i) => rows.map((_, j) => j)
+    .filter((j) => j !== i && rows[j].layer === rows[i].layer && isCarrierRow(rows[j]));
+  // room the layer's carriers have under their own ceilings
+  const roomFor = (i) => poolOf(i).reduce((s, j) => s + Math.max(0, ceilingG(j) - neat[j]), 0);
+  // grams from row i to its layer's carriers by headroom under their own
+  // ceilings, carriers in the bottle first, then reserves (only those that
+  // could weigh their portion; all of it to the first one when none could).
+  // Never past a carrier's ceiling: returns { takers, left } with what found
+  // no room.
   const toCarriers = (i, grams, what) => {
-    const pool = rows.map((_, j) => j).filter((j) => j !== i && rows[j].layer === rows[i].layer && isCarrierRow(rows[j]));
-    if (pool.length === 0) return [];
+    const pool = poolOf(i);
     const takers = [];
     let left = grams;
     for (const [k0, all] of [pool.filter((j) => active[j]), pool.filter((j) => !active[j])].entries()) {
       if (!(left > 1e-15)) break;
-      // reserves: only those that could weigh their portion (all of it to the
-      // first one when none could)
-      let group = all;
-      if (k0 === 1 && all.length > 1) {
-        const share = left / all.length;
-        const able = all.filter((j) => share >= smallestG(j));
-        group = able.length ? able : [all[0]];
+      let group = all.filter((j) => ceilingG(j) - neat[j] > 1e-15);
+      if (k0 === 1 && group.length > 0) {
+        const share = left / group.length;
+        const able = group.filter((j) => Math.min(share, ceilingG(j)) >= smallestG(j));
+        // a carrier's own excess: a reserve that could not weigh it would
+        // drop and hand it straight back, so it is no room; any other row's
+        // excess goes to the first reserve when none could weigh its portion
+        // (its drop then reaches the other carriers, never the giver)
+        group = able.length ? able : (isCarrierRow(rows[i]) ? [] : [group[0]]);
       }
-      const room = group.map((j) => Math.max(0, capG(j) - neat[j]));
+      const room = group.map((j) => Math.max(0, ceilingG(j) - neat[j]));
       const roomSum = room.reduce((s, x) => s + x, 0);
       if (!(roomSum > 1e-15)) continue;
       const x = Math.min(left, roomSum);
@@ -387,36 +384,100 @@ export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG,
       });
       left -= x;
     }
-    if (left > 1e-15) {
-      // every carrier at its own ceiling: the first one in the bottle holds the rest
-      const j = pool.find((k) => active[k]) ?? pool[0];
-      take(j, left, what);
-      if (!takers.includes(j)) takers.push(j);
-    }
-    return takers.sort((a, b) => a - b);
+    return { takers: takers.sort((a, b) => a - b), left: left > 1e-15 ? left : 0 };
   };
+  // DAMP: every active row over its ceiling hands the excess on; what no
+  // carrier has room for stays on the row (entry.stays, exempt[i] = true).
+  // tally: hand nothing on, only record what is over as staying.
+  const hold = (entries, exempt, tally = false) => {
+    for (let i = 0; i < rows.length; i++) {
+      if (!active[i] || exempt[i] || !profileOf(rows[i].materialId)) continue;
+      const excess = neat[i] - ceilingG(i);
+      if (!(excess > ceilingG(i) * 1e-9 + 1e-12)) continue;
+      if (tally) {
+        exempt[i] = true;
+        entries.push({ kind: 'DAMP', index: i, pct: ceilingPct(i), takers: [], stays: (neat[i] / concentrateG) * 100 });
+        continue;
+      }
+      neat[i] = ceilingG(i);
+      const { takers, left } = toCarriers(i, excess, `${rows[i].material.name}'s excess over its ceiling`);
+      const e = { kind: 'DAMP', index: i, pct: ceilingPct(i), takers };
+      if (left > 0) {
+        neat[i] += left;
+        exempt[i] = true;
+        e.stays = (neat[i] / concentrateG) * 100;
+      }
+      entries.push(e);
+    }
+  };
+  return { capG, ceilingG, ceilingPct, smallestG, take, toCarriers, roomFor, hold };
+}
+
+// After settle (drop shares and IFRA excess land on carriers by parts), the
+// engine holds the ceilings again: the same rule as clampToCeilings step 2.
+// opts.tally: move nothing; record each row still over as staying.
+// Pure: returns { neat, active, entries, activations, exempt }.
+export function holdCeilings(rows, neat0, active0, concentrateG, regime, hero, exempt0, opts = {}) {
+  const R = REGIMES[regime] ?? REGIMES.MIDDLEGAME;
+  const neat = neat0.slice();
+  const active = active0.slice();
+  const activations = new Map();
+  const exempt = exempt0.slice();
+  const entries = [];
+  ceilingTools(rows, neat, active, concentrateG, R, hero, activations).hold(entries, exempt, opts.tally === true);
+  return { neat, active, entries, activations, exempt };
+}
+
+// Runs after applyChaos and neatGramsByRow, so /CHAOS drift cannot push a
+// shout over its ceiling (Review Focus 3). rows: the composed rows (reserves
+// included); neat: their neat grams; regime: the regime id; hero: the hero's
+// materialId or null. Ceilings are % of the design concentrate (concentrateG),
+// on every row (see ceilingTools).
+//   1. DAMP OUT: a row other than a carrier whose smallest weighable dose
+//      (0.05 g × weakest stock) is over its ceiling leaves the bottle; its neat
+//      goes to the carriers (only when they have room for all of it).
+//   2. DAMP: a row over its ceiling hands the excess to the layer's carriers
+//      by headroom under their own ceilings, carriers already in the bottle
+//      first, reserves after; what finds no room stays on the row, and its
+//      DAMP line says so.
+//   3. SPACE: tier-1 mass is raised to the regime floor (t1Floor, or
+//      t1FloorBalsamic when weighable benzoin + labdanum ≥ 20 % of
+//      concentrate; kept one weighing grain above it, see below) on
+//      hedione (heart) and iso_e_super then ethylene_brassylate (base), split in
+//      proportion to those layers' concentrate, never past a taker's ceiling,
+//      taken from that layer's non-carrier, non-hero, non-tier-1 rows by their
+//      neat (its tier-2/3 carriers only when those run out).
+// IFRA is not this stage's job: settle routes any IFRA excess afterwards.
+// Returns { neat, active, lines, entries, activations, ceilPct, exempt }:
+// entries are the records behind lines (clampLine re-renders them),
+// activations maps a reserve index to what it took first, ceilPct each row's
+// ceiling (% of concentrate, Infinity when none) for the weighing steps,
+// exempt the rows left over their ceiling for want of carrier room.
+export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG, limits, opts = {}) {
+  const R = REGIMES[regime] ?? REGIMES.MIDDLEGAME;
+  const element = opts.element ?? '';
+  const neat = neat0.slice();
+  const active = rows.map((r, i) => !r.reserve || neat[i] > 0);
+  const entries = [];
+  const activations = new Map();
+  const exempt = rows.map(() => false);
+  const t = ceilingTools(rows, neat, active, concentrateG, R, hero, activations);
+  const { capG, ceilingG, smallestG, take } = t;
 
   // 1. DAMP OUT
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (!active[i] || !isShout(r.materialId) || !profileOf(r.materialId)) continue;
+    if (!active[i] || isCarrierRow(r) || !profileOf(r.materialId)) continue;
     if (!(smallestG(i) > ceilingG(i) * (1 + 1e-9))) continue;
+    if (t.roomFor(i) < neat[i]) continue; // nowhere to put it: step 2 holds it instead
     const g = neat[i];
     neat[i] = 0;
     active[i] = false;
-    const takers = toCarriers(i, g, `${nameOf(i)}'s share`);
+    const { takers } = t.toCarriers(i, g, `${r.material.name}'s share`);
     entries.push({ kind: 'DAMP_OUT', index: i, element, takers });
   }
   // 2. DAMP
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    if (!active[i] || !isShout(r.materialId) || !profileOf(r.materialId)) continue;
-    const excess = neat[i] - ceilingG(i);
-    if (!(excess > 1e-12)) continue;
-    neat[i] = ceilingG(i);
-    const takers = toCarriers(i, excess, `${nameOf(i)}'s excess over its ceiling`);
-    entries.push({ kind: 'DAMP', index: i, pct: profileOf(r.materialId).softCapConcPct * factor(i), takers });
-  }
+  t.hold(entries, exempt);
   // 3. SPACE
   const sumOf = (pred) => rows.reduce((s, r, i) => s + (active[i] && pred(r, i) ? neat[i] : 0), 0);
   // balsamic resinoids count only where they can be weighed (a resinoid under
@@ -437,15 +498,21 @@ export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG,
     }));
   let deficit = ((floor + grainPct) / 100) * concentrateG - sumOf((r) => profileOf(r.materialId)?.tier === 1);
   if (deficit > 1e-12) {
-    const layers = ['heart', 'base'].filter((k) => SPACE_TAKERS[k].some((id) => rows.some((r) => r.materialId === id && r.layer === k)));
+    const takersOf = (k) => SPACE_TAKERS[k].map((id) => rows.findIndex((r) => r.materialId === id && r.layer === k)).filter((j) => j >= 0);
+    const layers = ['heart', 'base'].filter((k) => takersOf(k).length > 0);
+    const roomOf = (k) => takersOf(k).reduce((s, j) => s + Math.max(0, capG(j) - neat[j]), 0);
     const giversOf = (k, carriersToo) => rows.map((_, j) => j).filter((j) => active[j] && neat[j] > 0
       && rows[j].layer === k && rows[j].materialId !== hero && profileOf(rows[j].materialId)?.tier !== 1
+      // the balsamic floor holds only while the resinoids keep their 20 %
+      && !(balsamic && R.t1FloorBalsamic != null && BALSAMIC.includes(rows[j].materialId))
       && (carriersToo ? isCarrierRow(rows[j]) : !isCarrierRow(rows[j])));
     const raised = new Map(); // index → grams
     for (const carriersToo of [false, true]) {
       if (!(deficit > 1e-12) || layers.length === 0) break;
       const conc = Object.fromEntries(layers.map((k) => [k, sumOf((r) => r.layer === k)]));
-      const capacity = Object.fromEntries(layers.map((k) => [k, giversOf(k, carriersToo).reduce((s, j) => s + neat[j], 0)]));
+      // a layer gives at most what its givers hold and its takers have room for
+      const capacity = Object.fromEntries(layers.map((k) => [k,
+        Math.min(giversOf(k, carriersToo).reduce((s, j) => s + neat[j], 0), roomOf(k))]));
       const concSum = layers.reduce((s, k) => s + conc[k], 0);
       const want = Object.fromEntries(layers.map((k) => [k, concSum > 0 ? deficit * (conc[k] / concSum) : deficit / layers.length]));
       const got = Object.fromEntries(layers.map((k) => [k, Math.min(want[k], capacity[k])]));
@@ -459,34 +526,36 @@ export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG,
         if (!(g > 1e-12)) continue;
         const givers = giversOf(k, carriersToo);
         const pool = givers.reduce((s, j) => s + neat[j], 0);
-        const takers = SPACE_TAKERS[k].map((id) => rows.findIndex((r) => r.materialId === id && r.layer === k)).filter((j) => j >= 0);
+        const takers = takersOf(k);
         // a reserve raised by less than its smallest weighable dose would only
         // drop again: it is raised to that dose when the layer can give it
         const first = takers[0];
-        if (!active[first] && g < smallestG(first) && smallestG(first) * (1 + 1e-6) < pool) g = smallestG(first) * (1 + 1e-6);
-        for (const j of givers) neat[j] -= g * (neat[j] / pool);
+        const dose = smallestG(first) * (1 + 1e-6);
+        if (!active[first] && g < smallestG(first) && dose < pool && dose <= roomOf(k)) g = dose;
+        // allot to the takers first (never past a ceiling; a reserve that
+        // could not weigh its portion takes none), then take what was allotted
         let left = g;
+        const allot = [];
         for (const j of takers) {
           if (!(left > 1e-15)) break;
           const x = Math.min(left, Math.max(0, capG(j) - neat[j]));
-          if (!(x > 0)) continue;
-          take(j, x, 'the transparent-space floor');
-          raised.set(j, (raised.get(j) ?? 0) + x);
+          if (!(x > 0) || (!active[j] && x < smallestG(j))) continue;
+          allot.push([j, x]);
           left -= x;
         }
-        if (left > 1e-15) {
-          const j = takers.find((o) => active[o]) ?? takers[0];
-          take(j, left, 'the transparent-space floor');
-          raised.set(j, (raised.get(j) ?? 0) + left);
+        const given = g - left;
+        if (!(given > 1e-15)) continue;
+        for (const j of givers) neat[j] -= given * (neat[j] / pool);
+        for (const [j, x] of allot) {
+          take(j, x, 'the transparent-space floor');
+          raised.set(j, (raised.get(j) ?? 0) + x);
         }
-        deficit -= g;
+        deficit -= given;
       }
     }
     for (const j of [...raised.keys()].sort((a, b) => a - b)) entries.push({ kind: 'SPACE', index: j, floor });
   }
   const lines = entries.map((e) => clampLine(e, rows));
-  // each shout's ceiling as % of concentrate, for the weighing steps after settle
-  const ceilPct = rows.map((r, i) => (isShout(r.materialId) && profileOf(r.materialId)
-    ? profileOf(r.materialId).softCapConcPct * factor(i) : Infinity));
-  return { neat, active, lines, entries, activations, ceilPct };
+  const ceilPct = rows.map((_, i) => (exempt[i] ? Infinity : t.ceilingPct(i)));
+  return { neat, active, lines, entries, activations, ceilPct, exempt };
 }

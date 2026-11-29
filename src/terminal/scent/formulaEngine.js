@@ -29,6 +29,7 @@
 import { CARRIERS, IMPACT_PROFILES, isShout } from './compoundingProfile';
 import {
   scaffoldLayers, resolveArchitecture, aggregateWithImpact, composeRegime, clampToCeilings, clampLine,
+  holdCeilings,
 } from './chessboard';
 
 export const TARGET_PCT = Object.freeze({ AIR: 4, WATER: 10, EARTH: 18, FIRE: 25 });
@@ -421,24 +422,31 @@ const limitsByRow = (limits, n) => {
 
 // Compounding ceilings in the weighed bottle (chess board §5.4): ceilPct[i] is
 // row i's ceiling as % of the weighed concentrate (Σ grams × stock over active
-// rows); Infinity or missing = none. True when every ceiled row in `which`
-// holds (all ceiled rows when which is omitted).
-function ceilingsHold(ceilPct, grams, stocks, active, which) {
+// rows); Infinity or missing = none. A row other than a shout may sit up to
+// one 0.01 g grain of its stock over it (what weighing to the grain cannot
+// avoid; at AIR a neat grain is several points); a shout, weighed from dilute
+// stocks, is held strictly. True when every ceiled row in `which` holds (all
+// ceiled rows when which is omitted).
+const overCeiling = (rows, ceilPct, grams, stocks, j, conc) =>
+  round9((grams[j] * stocks[j] / conc) * 100) - ceilPct[j]
+  - (isShout(rows[j].materialId) ? 0 : (0.01 * stocks[j] / conc) * 100);
+function ceilingsHold(rows, ceilPct, grams, stocks, active, which) {
   if (!ceilPct) return true;
   let conc = 0;
   for (let j = 0; j < grams.length; j++) if (active[j]) conc += grams[j] * stocks[j];
   const check = which ?? ceilPct.map((_, j) => j);
   for (const j of check) {
     if (!active[j] || !(ceilPct[j] < Infinity)) continue;
-    if (round9((grams[j] * stocks[j] / conc) * 100) > ceilPct[j]) return false;
+    if (overCeiling(rows, ceilPct, grams, stocks, j, conc) > 1e-9) return false;
   }
   return true;
 }
 
 // After rounding and the IFRA step-down the weighed concentrate can sit a
 // little under the design one, so a row held at its ceiling of the design
-// concentrate can read a grain over it in the bottle: step it down 0.01 g at a
-// time (never under 0.05 g) until every ceiling holds in the weighed bottle.
+// concentrate can read more than a grain over it in the bottle: step it down
+// 0.01 g at a time (never under 0.05 g) until every ceiling holds, within a
+// grain, in the weighed bottle.
 // A grain-level correction, like rounding: not logged.
 export function ceilingStepDown(rows, grams, stocks, active, ceilPct) {
   const out = grams.slice();
@@ -450,8 +458,8 @@ export function ceilingStepDown(rows, grams, stocks, active, ceilPct) {
     let most = 0;
     for (let j = 0; j < rows.length; j++) {
       if (!active[j] || !(ceilPct[j] < Infinity) || !(out[j] > MIN_WEIGH_G + WEIGH_EPS)) continue;
-      const over = round9((out[j] * stocks[j] / conc) * 100) - ceilPct[j];
-      if (over > most) { most = over; pick = j; }
+      const over = overCeiling(rows, ceilPct, out, stocks, j, conc);
+      if (over > Math.max(most, 1e-9)) { most = over; pick = j; }
     }
     if (pick < 0) break;
     out[pick] = round2(out[pick] - 0.01);
@@ -671,7 +679,7 @@ export function roundWeighed(rows, neat, stocks, active, batchG, limits = ifraLi
       if (!(Math.abs(deficit - step) < Math.abs(deficit))) continue;
       const prev = grams[i];
       grams[i] = round2(prev + 0.01);
-      if (!limitsHold(limits, byRow, i, grams, stocks, batchG) || !ceilingsHold(ceilPct, grams, stocks, active, [i])) {
+      if (!limitsHold(limits, byRow, i, grams, stocks, batchG) || !ceilingsHold(rows, ceilPct, grams, stocks, active, [i])) {
         grams[i] = prev;
         continue;
       }
@@ -736,7 +744,7 @@ export function bandRepair(rows, grams, stocks, active, batchG, targetPct, limit
         out[i] = next;
         if (d > 0 && !limitsHold(limits, byRow, i, out, stocks, batchG)) { out[i] = prev; continue; }
         // a grain up can break the row's ceiling, a grain down every other row's
-        if (!ceilingsHold(ceilPct, out, stocks, active, d > 0 ? [i] : undefined)) { out[i] = prev; continue; }
+        if (!ceilingsHold(rows, ceilPct, out, stocks, active, d > 0 ? [i] : undefined)) { out[i] = prev; continue; }
         const weighed = live.reduce((s, j) => s + out[j], 0);
         const m = bandMiss(weighedSplitOf(view()));
         const ok = weighed <= batchG + WEIGH_EPS && strengthOk();
@@ -883,7 +891,10 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     }
   }
   const composed = withReserves(scaffold.rows, kit);
-  let designSplit = projectToBands(comp.split ?? rawLayerShares(composed));
+  // Middlegame / Avant-Garde: the split comes from the card's raw (pre-impact)
+  // layer shares, scaffolded the same way, as before the chess board; the
+  // Grandmaster borrows its template's split
+  let designSplit = projectToBands(comp.split ?? rawLayerShares(scaffoldLayers(joined, kit).rows));
   let solLine = labels.solAbsent || '/SOL unwitnessed — the sun left the top notes alone';
   if (!isAbsent(solTilt)) {
     const tilt = applySolTilt(designSplit, solTilt);
@@ -905,12 +916,35 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
   const neat0 = clamp.neat;
   const dampedOut = new Set(clamp.entries.filter((e) => e.kind === 'DAMP_OUT').map((e) => e.index));
 
+  // ceilings for the weighing steps; a row left over its ceiling for want of
+  // carrier room (its DAMP line says so) is exempt from them
+  const ceilPct = clamp.ceilPct.slice();
+  let exempt = clamp.exempt.slice();
+  const clampEntries = clamp.entries.slice();
   const weigh = (start, pinned) => {
-    const s = settle(rows, start, batchG, limits, pinned, dampedOut);
-    const rounded = roundWeighed(rows, s.neat, s.stocks, s.active, batchG, limits, clamp.ceilPct);
+    let s = settle(rows, start, batchG, limits, pinned, dampedOut);
+    remember(s);
+    // a dropped share or IFRA excess lands on carriers by parts: hold the
+    // ceilings again and re-settle (a few rounds at most)
+    for (let round = 0; round < 4; round++) {
+      const h = holdCeilings(rows, s.neat, s.active, concentrateG, arch.regime, comp.hero, exempt);
+      if (h.entries.length === 0) break;
+      clampEntries.push(...h.entries);
+      exempt = h.exempt;
+      exempt.forEach((x, i) => { if (x) ceilPct[i] = Infinity; });
+      for (const [j, what] of h.activations) if (!activationOf.has(j)) activationOf.set(j, what);
+      s = settle(rows, h.neat, batchG, limits, pinned, dampedOut);
+      remember(s);
+    }
+    // what is still over its ceiling after the last round stays, and says so
+    const tally = holdCeilings(rows, s.neat, s.active, concentrateG, arch.regime, comp.hero, exempt, { tally: true });
+    clampEntries.push(...tally.entries);
+    exempt = tally.exempt;
+    exempt.forEach((x, i) => { if (x) ceilPct[i] = Infinity; });
+    const rounded = roundWeighed(rows, s.neat, s.stocks, s.active, batchG, limits, ceilPct);
     const step = ifraStepDown(rows, rounded, s.stocks, s.active, batchG, limits);
-    const held = ceilingStepDown(rows, step.grams, s.stocks, s.active, clamp.ceilPct);
-    const g = bandRepair(rows, held, s.stocks, s.active, batchG, targetPct, limits, clamp.ceilPct);
+    const held = ceilingStepDown(rows, step.grams, s.stocks, s.active, ceilPct);
+    const g = bandRepair(rows, held, s.stocks, s.active, batchG, targetPct, limits, ceilPct);
     return { ...s, stepLines: step.lines, grams: g };
   };
   // routes, reserve activations and drop heirs are kept from the first settle
@@ -930,16 +964,14 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     for (const d of s.dropped) if (!heirsOf.has(d.index)) heirsOf.set(d.index, d.heirs);
   };
   let w = weigh(neat0);
-  remember(w);
   const snapped = [];
   for (let iter = 0; iter < rows.length; iter++) {
     const weighed = w.grams.reduce((sum, g, i) => sum + (w.active[i] ? g : 0), 0);
     if (round2(batchG - weighed) >= 0) break;
-    const snap = snapToNeatFloor(rows, w, batchG, limits, new Set(snapped.map((x) => x.index)), clamp.ceilPct);
+    const snap = snapToNeatFloor(rows, w, batchG, limits, new Set(snapped.map((x) => x.index)), ceilPct);
     if (!snap) break; // nothing can snap: assemble throws the overfill below
     snapped.push(snap.record);
     w = weigh(snap.neat, new Set(snapped.map((x) => x.index)));
-    remember(w);
   }
   const { active, stocks, dropped, stepLines, grams } = w;
 
@@ -1015,7 +1047,22 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     const to = namesOf([taker]);
     if (to.length) routeLines.add(`ROUTE IFRA ${standard} held → excess to ${to.join(' and ')}`);
   }
-  const clampLines = clamp.entries.map((e) => clampLine(e, rows, namesOf));
+  // one line per clamped row: a later hold of the same row joins its takers
+  // (and its final residual) to the first record
+  const merged = [];
+  const dampOf = new Map();
+  for (const e of clampEntries) {
+    const prev = e.kind === 'DAMP' ? dampOf.get(e.index) : undefined;
+    if (!prev) {
+      const copy = { ...e, takers: [...(e.takers ?? [])] };
+      merged.push(copy);
+      if (e.kind === 'DAMP') dampOf.set(e.index, copy);
+      continue;
+    }
+    for (const j of e.takers) if (!prev.takers.includes(j)) prev.takers.push(j);
+    if (e.stays != null) prev.stays = e.stays;
+  }
+  const clampLines = merged.map((e) => clampLine(e, rows, namesOf));
   const dropLines = dropped.map((d) => {
     const r = rows[d.index];
     const heirs = namesOf(heirsOf.get(d.index) ?? d.heirs);

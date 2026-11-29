@@ -4,14 +4,16 @@
 // its band. Salt fill 128, no /SOL reading, /CHAOS at its default reach,
 // unless a test says otherwise.
 import { describe, it, expect } from 'vitest';
-import { computeFormula, FormulaInfeasible, BATCHES, joinAccord } from '../formulaEngine';
+import {
+  computeFormula, FormulaInfeasible, BATCHES, joinAccord, projectToBands, rawLayerShares,
+} from '../formulaEngine';
 import { buildBaseAccord } from '../baseAccord';
 import { MATERIALS } from '../materials';
 import { NOTE_MATERIALS } from '../noteInterpretation';
 import {
   IMPACT_PROFILES, REGIMES, REGIME_COS, GRANDMASTER_SKELETONS, isShout,
 } from '../compoundingProfile';
-import { aggregateWithImpact, composeRegime } from '../chessboard';
+import { aggregateWithImpact, composeRegime, scaffoldLayers } from '../chessboard';
 import { reachableCards } from './reachableCards';
 import { brokenInvariants, concPct, grainPct, weighedConcentrate } from './formulaInvariants';
 
@@ -109,6 +111,51 @@ describe('chess board sweep', () => {
     expect(report(failures)).toEqual(report([]));
   });
 
+  // Review round 1, I1: ceilings bind every row (spec §5.4), carriers too;
+  // the only exception is a row whose DAMP line says no carrier had room
+  it('every row ≤ its ceiling × factor + one grain, or its DAMP line says no carrier had headroom', () => {
+    const failures = [];
+    const exceptions = Object.fromEntries(REGIME_IDS.map((r) => [r, 0]));
+    for (const { where, regime, f } of compiled()) {
+      const R = REGIMES[regime];
+      let excepted = false;
+      for (const r of f.rows) {
+        const p = IMPACT_PROFILES[r.materialId];
+        if (!p) continue;
+        const factor = !isShout(r.materialId) ? 1 : r.materialId === f.architecture.hero ? R.heroFactor : R.nonHeroFactor;
+        const pct = concPct(f, r);
+        if (pct <= p.softCapConcPct * factor + grainPct(f, r) + 1e-9) continue;
+        if (f.log.some((l) => l.startsWith(`DAMP ${r.name} stays at `))) { excepted = true; continue; }
+        failures.push(`${where}: ${r.materialId} ${pct.toFixed(3)}% > ${p.softCapConcPct * factor}%`);
+      }
+      if (excepted) exceptions[regime]++;
+    }
+    console.log('formulas needing the no-headroom exception, per regime:', JSON.stringify(exceptions));
+    expect(report(failures)).toEqual(report([]));
+  });
+
+  // Review round 1, I3: the template borrows structure, not the bottle
+  it("Grandmaster template fills (rows the card never held) are ≤ 50 % of the composed accord's parts", () => {
+    const failures = [];
+    for (const [label, card] of reachableCards()) {
+      const joined = joinAccord(buildBaseAccord(card, NOTE_MATERIALS, MATERIALS), MATERIALS);
+      const c = composeRegime(aggregateWithImpact(joined), joined, { regime: 'GRANDMASTER', cosTheta: COS.GRANDMASTER, reason: 'geometry' }, MATERIALS);
+      const total = c.rows.reduce((s, r) => s + r.parts, 0);
+      const fill = c.rows.filter((r) => r.templateFill).reduce((s, r) => s + r.parts, 0);
+      if (fill > 0.5 * total + 1e-12) failures.push(`${label}: ${(fill / total * 100).toFixed(1)}%`);
+    }
+    // what the bottle holds that the card never held, % of the weighed concentrate (reported, not bound)
+    const stats = {};
+    for (const regime of REGIME_IDS) {
+      const xs = compiled().filter((x) => x.regime === regime)
+        .map(({ f, held }) => f.rows.filter((r) => !held.has(r.materialId)).reduce((s, r) => s + concPct(f, r), 0))
+        .sort((a, b) => a - b);
+      stats[regime] = { median: xs[Math.floor(xs.length / 2)].toFixed(1), p90: xs[Math.floor(xs.length * 0.9)].toFixed(1), max: xs[xs.length - 1].toFixed(1) };
+    }
+    console.log('never-held share of concentrate:', JSON.stringify(stats));
+    expect(report(failures)).toEqual(report([]));
+  });
+
   it('T1 share ≥ the regime floor', () => {
     const failures = [];
     for (const { where, regime, f } of compiled()) {
@@ -163,6 +210,9 @@ describe('chess board sweep', () => {
         if ((m = /^DAMP OUT (.+?) · /.exec(line))) {
           if (inBottle.has(m[1])) fail(line, 'damped out but weighed');
           if (!byName.has(m[1])) fail(line, 'unknown material');
+        } else if ((m = /^DAMP (.+?) stays at \d+\.\d+% of concentrate, over its \d+\.\d+% ceiling — no carrier in the \w+ has headroom it can weigh(?: \(part of the excess went to (.+)\))?$/.exec(line))) {
+          if (!inBottle.has(m[1]) && !droppedLater(m[1], line)) fail(line, 'stays but not weighed');
+          if (m[2]) namesIn(m[2], line);
         } else if ((m = /^DAMP (.+?) held at (\d+\.\d+)% of concentrate \(compounding ceiling\) → excess to (.+)$/.exec(line))) {
           const r = inBottle.get(m[1]);
           if (r && concPct(f, r) > Number(m[2]) + grainPct(f, r) + 1e-9) fail(line, `weighs ${concPct(f, r).toFixed(3)}%`);
@@ -246,6 +296,24 @@ describe.each(Object.entries(BATCHES))('named chess board cases (%s batch)', (_n
       expect(f.architecture.template, sk.id).toBe(sk.id);
       expect(f.log[4], sk.id).toBe(`ARCHITECTURE GRANDMASTER · ${sk.name} template · cos θ ${COS.GRANDMASTER.toFixed(3)} (novelty 0.36 · coherence 0.64)`);
     }
+  });
+});
+
+describe('layer split', () => {
+  // Review round 1: Middlegame / Avant-Garde take the split from the card's
+  // raw (pre-impact) layer shares, as before the chess board
+  it.each(['MIDDLEGAME', 'AVANT_GARDE'])('%s: designSplit = projectToBands(rawLayerShares) of the raw scaffolded card', (regime) => {
+    const card = { topNotes: ['Bergamot', 'Aldehydes'], heartNotes: ['Gardenia', 'Violet Absolute'], baseNotes: ['Castoreum', 'Ambroxide'] };
+    const f = compile(card, regime, 'WATER', BATCHES.small);
+    const joined = joinAccord(buildBaseAccord(card, NOTE_MATERIALS, MATERIALS), MATERIALS);
+    const want = projectToBands(rawLayerShares(scaffoldLayers(joined, MATERIALS).rows));
+    for (const k of ['top', 'heart', 'base']) expect(f.designSplit[k], k).toBeCloseTo(want[k], 9);
+  });
+  it('Grandmaster takes its template split', () => {
+    const card = { topNotes: ['Bergamot', 'Aldehydes'], heartNotes: ['Gardenia', 'Violet Absolute'], baseNotes: ['Castoreum', 'Ambroxide'] };
+    const f = compile(card, 'GRANDMASTER', 'WATER', BATCHES.small);
+    const sk = GRANDMASTER_SKELETONS.find((x) => x.id === f.architecture.template);
+    expect(f.designSplit).toEqual(sk.split);
   });
 });
 
