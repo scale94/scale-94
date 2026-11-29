@@ -40,14 +40,14 @@ export const ELEM_DOMAINS = [
 
 // ── Block III: Philosophy & Mathematics (Scale 16.16) ────────────────────────
 export const PHIL_MATH_DOMAINS = [
-  { id: 32, name: 'Kantian Categorical Imperative',  short: 'KANT',     hue: 275 },
+  { id: 32, name: 'Phenomenology of the Witness',  short: 'PHENOM',     hue: 275 },
   { id: 33, name: 'Hegelian Dialectic Synthesis',     short: 'HEGEL',    hue: 285 },
   { id: 34, name: 'Phenomenological Qualia Binding',  short: 'QUALIA',   hue: 300 },
   { id: 35, name: 'Deleuze Rhizomatic Ontology',      short: 'RHZM',     hue: 265 },
-  { id: 36, name: 'Grothendieck Topos Theory',         short: 'TOPOS',    hue: 180 },
+  { id: 36, name: 'Hyperbolic Horizon Geometry',         short: 'HYPERB',    hue: 180 },
   { id: 37, name: 'Gödel Incompleteness Barrier',      short: 'GÖDEL',    hue: 195 },
-  { id: 38, name: 'Bayesian Inference Engine',          short: 'BAYES',    hue: 175 },
-  { id: 39, name: 'Lorenz Strange Attractor',           short: 'LORENZ',   hue: 5   },
+  { id: 38, name: 'Lattice Sieve Hardness',          short: 'LSIEVE',    hue: 175 },
+  { id: 39, name: 'Ergodic Ocean Mixing',           short: 'ERGOD',   hue: 5   },
 ];
 
 // ── Block IV: Chemistry, Biology & Humanities ────────────────────────────────
@@ -55,8 +55,8 @@ export const LIFE_HUM_DOMAINS = [
   { id: 40, name: 'Molecular Chirality Recognition',   short: 'CHIRAL',   hue: 35  },
   { id: 41, name: 'Terpene Scaffold Architecture',      short: 'TERPN',    hue: 125 },
   { id: 42, name: 'Olfactory Receptor Binding',         short: 'OR',       hue: 160 },
-  { id: 43, name: 'CRISPR Gene Editing Cascade',        short: 'CRISPR',   hue: 145 },
-  { id: 44, name: 'Morphogen Gradient Formation',       short: 'MORPH',    hue: 115 },
+  { id: 43, name: 'Volatility Ladder',        short: 'VOLAT',   hue: 145 },
+  { id: 44, name: 'Photochemical Rest Drift',       short: 'PHOTO',    hue: 115 },
   { id: 45, name: 'Olfactory Bulb Combinatorics',       short: 'BULB',     hue: 155 },
   { id: 46, name: 'Braudel Longue Durée',               short: 'DURÉE',    hue: 335 },
   { id: 47, name: 'Fragrance Cultural History',          short: 'PARFUM',   hue: 320 },
@@ -69,11 +69,11 @@ export const COGN_SYNTH_DOMAINS = [
   { id: 50, name: 'Proustian Memory Cascade',            short: 'PROUST',   hue: 315 },
   { id: 51, name: 'Kantian Sublime Aesthetics',          short: 'SUBLM',    hue: 270 },
   { id: 52, name: 'Fragrance Accord Theory',              short: 'ACCRD',    hue: 40  },
-  { id: 53, name: 'Sillage Projection Model',             short: 'SLLGE',    hue: 50  },
-  { id: 54, name: 'Persistent Homology TDA',              short: 'TDA',      hue: 200 },
+  { id: 53, name: 'Negative Space Composition',             short: 'NEGSP',    hue: 50  },
+  { id: 54, name: 'Drydown Arc',              short: 'DRYDN',      hue: 200 },
   { id: 55, name: 'Autopoietic Self-Organization',        short: 'AUTO',     hue: 75  },
   { id: 56, name: 'Chimera Forge Synthesis',               short: 'FORGE',    hue: 350 },
-  { id: 57, name: 'Omega Collider Integration',            short: 'OMEGA',    hue: 10  },
+  { id: 57, name: 'Fragrance Intelligence',            short: 'JNSQ',    hue: 10  },
 ];
 
 // ── Block VI: Fish Scale Doctrine ─────────────────────────────────────────────

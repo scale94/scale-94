@@ -57,4 +57,37 @@ describe('collider grid', () => {
     const want = { 4: 'mycorrhizal', 11: 'simulacra', 13: 'peirce_sign', 15: 'gaia_feedback', 17: 'redox', 26: 'phase_diagram', 65: 'sokushinbutsu', 67: 'levamisole', 80: 'liminality' };
     for (const [id, node] of Object.entries(want)) expect(DOMAIN_SPHERE_MAP[id].nodeId).toBe(node);
   });
+
+  const T8 = {
+    32: ['Phenomenology of the Witness', 'phenomenal', 'phil'],
+    36: ['Hyperbolic Horizon Geometry', 'hyperbolic', 'topo'],
+    38: ['Lattice Sieve Hardness', 'lattice_sieve', 'crypto'],
+    39: ['Ergodic Ocean Mixing', 'ergodic', 'math'],
+    43: ['Volatility Ladder', 'volatility', 'chem'],
+    44: ['Photochemical Rest Drift', 'photochem', 'chem'],
+    53: ['Negative Space Composition', 'negative_space', 'aesth'],
+    54: ['Drydown Arc', 'drydown', 'aesth'],
+    57: ['Fragrance Intelligence', 'je_ne_sais_quoi', 'aesth'],
+  };
+
+  it('Blocks III–V carry the ruled names and nodes', () => {
+    for (const [id, [name, nodeId, cluster]] of Object.entries(T8)) {
+      expect(ALL_DOMAINS[id].name).toBe(name);
+      expect(ALL_DOMAINS[id].short.length).toBeLessThanOrEqual(6);
+      expect(ALL_DOMAINS[id].short).toBe(ALL_DOMAINS[id].short.toUpperCase());
+      expect(DOMAIN_SPHERE_MAP[id]).toEqual({ nodeId, cluster });
+    }
+    expect(ALL_DOMAINS[66].name).toBe('Tyler Monarch Fight Club');
+    expect(DOMAIN_SPHERE_MAP[66].nodeId).toBe('tyler_monarch');
+  });
+
+  it('no domain renamed or remapped in Tasks 7-8 shares its sphere node with any other domain', () => {
+    const touched = [4, 11, 13, 15, 17, 26, 58, 60, 65, 67, 80, ...Object.keys(T8).map(Number)];
+    touched.forEach(i => {
+      DOMAIN_SPHERE_MAP.forEach((m, j) => {
+        if (j !== i) expect(m.nodeId, `domain ${i} vs ${j}`).not.toBe(DOMAIN_SPHERE_MAP[i].nodeId);
+      });
+    });
+    expect(DOMAIN_SPHERE_MAP[57].nodeId).not.toBe(DOMAIN_SPHERE_MAP[52].nodeId);
+  });
 });

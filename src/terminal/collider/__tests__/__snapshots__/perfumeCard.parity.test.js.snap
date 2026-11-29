@@ -623,7 +623,7 @@ exports[`perfume card parity (P0 pin) > domain table shape 1`] = `
   ],
   [
     32,
-    "KANT",
+    "PHENOM",
     275,
   ],
   [
@@ -643,7 +643,7 @@ exports[`perfume card parity (P0 pin) > domain table shape 1`] = `
   ],
   [
     36,
-    "TOPOS",
+    "HYPERB",
     180,
   ],
   [
@@ -653,12 +653,12 @@ exports[`perfume card parity (P0 pin) > domain table shape 1`] = `
   ],
   [
     38,
-    "BAYES",
+    "LSIEVE",
     175,
   ],
   [
     39,
-    "LORENZ",
+    "ERGOD",
     5,
   ],
   [
@@ -678,12 +678,12 @@ exports[`perfume card parity (P0 pin) > domain table shape 1`] = `
   ],
   [
     43,
-    "CRISPR",
+    "VOLAT",
     145,
   ],
   [
     44,
-    "MORPH",
+    "PHOTO",
     115,
   ],
   [
@@ -728,12 +728,12 @@ exports[`perfume card parity (P0 pin) > domain table shape 1`] = `
   ],
   [
     53,
-    "SLLGE",
+    "NEGSP",
     50,
   ],
   [
     54,
-    "TDA",
+    "DRYDN",
     200,
   ],
   [
@@ -748,7 +748,7 @@ exports[`perfume card parity (P0 pin) > domain table shape 1`] = `
   ],
   [
     57,
-    "OMEGA",
+    "JNSQ",
     10,
   ],
   [

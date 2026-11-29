@@ -104,10 +104,11 @@ export const REGIMES = deepFreeze({
 // Regime thresholds on the collision's sphere cosine (compounding heuristic
 // (perfumery judgement)): low cosine = the two domains disagree = avant-garde.
 // Measured over all 3,240 unordered domain pairs (sphereCosine, 16-D), re-measured
-// after Task 7 moved Mercury (#26) onto phase_diagram and Block I off necromantic:
-//   min 0.337 · p15 0.569 · p18 0.588 · p20 0.599 · p36 0.669 · p38 0.677 · p40 0.684 · max 1
+// after Tasks 7-8 (Mercury onto phase_diagram, Block I off necromantic, Blocks III-V remapped):
+//   min 0.361 · p15 0.553 · p18 0.572 · p20 0.586 · p36 0.661 · p38 0.666 · p40 0.673 · max 1
 // avantBelow ~ 18th percentile, grandmasterBelow ~ 38th percentile, 3 dp.
-export const REGIME_COS = deepFreeze({ avantBelow: 0.588, grandmasterBelow: 0.677 });
+// Resulting shares (printed): AVANT_GARDE 582 pairs = 17.96 %, GRANDMASTER 646 = 19.94 %, MIDDLEGAME 2012 = 62.10 %.
+export const REGIME_COS = deepFreeze({ avantBelow: 0.572, grandmasterBelow: 0.666 });
 
 // Eight archetype skeletons, transcribed from the author-supplied research §2
 // (compounding heuristic, perfumery judgement; archetype names only).
