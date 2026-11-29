@@ -25,12 +25,13 @@ novelty {0.3, 0.7} × animalic {0.2, 0.6} × polarity {0.4, 0.8} → 1,584 uniqu
 | Formulas compiled (of 12,672) | 11,855 | 12,672 | 12,672 | 12,672 | 12,672 |
 | FormulaInfeasible | 817 (6.4 %) | 0 | 0 | 0 | 0 |
 | · sub-reasons (no top row, eugenol heart cap, citral binds top, no heart row, every top dropped, overfill, cashmeran base cap) | 256 / 177 / 170 / 88 / 69 / 51 / 6 | none | none | none | none |
-| Compiled formulas with ≥ 1 material over its ceiling | 11,785 (99.4 %, research soft cap) | 328 (2.6 %) | 297 (2.3 %) | 186 (1.5 %) | 328 (2.6 %) |
-| · of which held by the "no carrier headroom" exception | n/a | 328 | 297 | 186 | 328 |
+| Compiled formulas with ≥ 1 material over its ceiling | 11,785 (99.4 %, research soft cap) | 394 (3.1 %) | 355 (2.8 %) | 230 (1.8 %) | 394 (3.1 %) |
+| · of which held by the "no carrier headroom" exception | n/a | 394 | 355 | 230 | 394 |
 | · over its ceiling with no exception | n/a | 0 | 0 | 0 | 0 |
 | Compiled formulas with T1 < 22 % of concentrate | 7,403 (62 %) | 0 | 5 (0.04 %) | 0 | 0 |
-| · with T1 below the regime floor (within one grain) | n/a | 0 | 0 | 0 | 0 |
-| Element runs where the 7 g and 10 g bottles hold different materials (of 6,336), batches compiled independently | 3,507 (55 %) | 3,709 (59 %) | 3,666 (58 %) | 3,877 (61 %) | 3,709 (59 %) |
+| · with T1 below the regime floor by more than one grain | n/a | 0 | 0 | 0 | 0 |
+| Card materials kept (share of the card's own material rows still in the bottle), AIR / WATER / EARTH / FIRE | 64.7 / 81.0 / 91.7 / 96.0 % (of the 11,855 compiled) | 50.9 / 67.4 / 78.0 / 82.6 % | 50.9 / 67.3 / 77.7 / 82.2 % | 53.8 / 71.6 / 82.6 / 86.9 % | 50.9 / 67.4 / 78.0 / 82.6 % |
+| Element runs where the 7 g and 10 g bottles hold different materials (of 6,336), batches compiled independently | 3,507 (55 %) | 3,683 (58 %) | 3,664 (58 %) | 3,953 (62 %) | 3,683 (58 %) |
 | · same runs through the shipped batch lock (`buildAccordFormula`) | n/a | 0 | n/a | n/a | n/a |
 
 Method of the after columns (measured 2026-11-29, branch feature/scent-chessboard):
@@ -43,13 +44,30 @@ enforces them (`softCapConcPct` × the regime's hero / non-hero factor for shout
 weighed bottle, with a tolerance of one 0.01 g grain of that row's stock; the before
 figure was against the research soft cap, so the two are not like for like. All
 remaining over-ceiling formulas are the documented "no carrier headroom" exception (the
-row's DAMP line says no carrier had room). T1 is measured against 22 % of the weighed
+row's DAMP line says no carrier had room); every such row is a carrier (cedarwood,
+OTNE, ethylene brassylate, phenylethyl alcohol), never a card material or a shout. T1 is measured against 22 % of the weighed
 concentrate, and against the regime floor (balsamic floor when the balsamic share is
 ≥ 20 %) within one grain. The 7 g / 10 g divergence row compiles each batch on its own, as
 the before figure did: it did not fall (the engine settles each batch independently), the
 batch lock removes it where it matters. Compiling through `buildAccordFormula` (small
 batch first, large weighed from its settled neat %) gives 0 of 6,336 runs with different
 materials, and 0 runs with an infeasible small batch.
+
+Re-measured 2026-11-29 after the final review (DAMP OUT limited to shouts, §5.4). Before
+that fix a non-shout whose smallest weighable dose was over its ceiling was damped out;
+the after columns then read: over its ceiling 328 / 297 / 186 / 328, divergence
+3,709 / 3,666 / 3,877 / 3,709, card materials kept (MIDDLEGAME) 51.0 / 67.4 / 78.0 /
+82.6 %, Avant-Garde 51.1 / 67.3 / 77.7 / 82.2 %, Grandmaster 54.6 / 71.6 / 82.6 /
+86.9 %. Limiting DAMP OUT to shouts did not bring card materials back: those rows are
+held at their ceiling and then drop under the 0.05 g floor in settle (their DROP line
+says the ceiling is under the smallest weighable dose), so the rows the bottle keeps
+are the same to within 0.8 pt; it moved 66 more Middlegame formulas onto the
+no-headroom exception (their carriers took the held excess). "Card materials kept"
+counts the card's material rows (the joined accord) found in the bottle, over all
+compiled formulas of a column; the before column counts only the 11,855 that compiled.
+The loss against the before engine comes from the chess board itself (impact
+weighting, pruned shouts, a ceiling on every row, and at AIR the 0.05 g floor on a
+4 % concentrate), not from DAMP OUT.
 
 Root causes:
 
@@ -125,7 +143,12 @@ is under saturation at a cold bench. No other stock changes (ambrox/cashmeran 10
 a supplier CoA first). With these, a 0.05 g weighing at AIR 7 g is 0.18 % of
 concentrate for the six liquids, under all six ceilings, so DAMP OUT (5.4) becomes rare
 rather than routine (it can still fire for a muted secondary at 0.3 × ceiling, e.g.
-indole at AIR).
+indole at AIR). DAMP OUT is for shouts (T4/T5) only. Measured 2026-11-29 (1,584 cards,
+Middlegame, salt 128): it fires in 114 of 1,584 AIR 7 g bottles (7.2 %) and in none at
+WATER, EARTH or FIRE. A non-shout whose smallest weighable dose is over its ceiling
+(common at AIR, where 0.05 g of a neat stock is 17.9 % of a 7 g concentrate) is not
+damped out: it is held at its ceiling and drops under the floor in settle, and its
+DROP line says its ceiling is under its smallest weighable dose.
 
 ### 5.1 New pure data: `src/terminal/scent/compoundingProfile.js`
 
@@ -190,28 +213,45 @@ joinAccord
 → fillEmptyLayers + base diversity: an empty layer gets its first carrier; a base with
      < 2 materials gets iso_e_super / cedarwood_atlas_oil  (SCAFFOLD)        [new]
 → projectToBands (or template split) → applySolTilt → applyChaos → neatGramsByRow
-→ clampToCeilings: each row ≤ ceiling × factor (% of concentrate); excess to the
-     layer's carriers by headroom; then raise T1 to the floor by taking from the
-     layer's non-carrier rows proportionally (never from a T4/T5 hero below its
-     own dose)                                                   [new, logged DAMP/SPACE]
+→ clampToCeilings: a T4/T5 row whose smallest weighable dose (0.05 g × weakest
+     stock) exceeds its ceiling × factor leaves the bottle, logged DAMP OUT (only
+     when its layer's carriers have room for all of its mass; otherwise DAMP holds
+     it); each row ≤ ceiling × factor (% of concentrate); excess to the layer's
+     carriers by headroom, and what no carrier has room for stays on the row (its
+     DAMP line says "stays at … no carrier … has headroom"); then raise T1 to the
+     floor by taking from the layer's non-carrier rows proportionally (never from a
+     T4/T5 hero below its own dose)                 [new, logged DAMP OUT/DAMP/SPACE]
 → settle with two fixes:
      · IFRA routing: water-fill the excess onto rows of the same layer in order of
        headroom across every limit each row belongs to, carriers first, never onto
        T4/T5; a row in the same standard may take mass while that standard holds.
        No taker with headroom → add a carrier. Only if every carrier is bound too →
        FormulaInfeasible (named).
-     · Drop routing: a dropped row's mass goes to the layer's carriers by headroom,
-       never to T4/T5. A T4/T5 row whose smallest weighable dose (0.05 g × weakest
-       stock) exceeds its ceiling × factor is dropped before settling, logged
-       DAMP OUT. Layer emptied → carrier added.
+     · Drop routing: a dropped row's mass goes to the layer's carriers by parts
+       (equally when none holds parts), never to T4/T5; layer emptied → carrier
+       added. A non-shout held at a ceiling under its smallest weighable dose
+       drops here; its DROP line says so.
+     · After settle the ceilings are held again (holdCeilings: excess to carriers
+       by headroom, re-settle, at most 4 rounds); what is still over then stays
+       and is logged as staying.
 → roundWeighed → ifraStepDown → bandRepair → snapToNeatFloor (unchanged)
 → assemble
 ```
 
-Batch lock (G4): `buildAccordFormula` compiles the 7 g batch first and passes its final
-material set (including added carriers) to the 10 g compile as `lockMaterials`; the
-10 g compile uses exactly those rows. A 10 g row can only weigh more than its 7 g twin,
-so the floor cannot drop it. If the 7 g batch is infeasible, the 10 g compiles unlocked.
+Batch lock (G4): `buildAccordFormula` compiles the 7 g batch first and hands the 10 g
+compile its settled (pre-rounding) neat % of batch per row, with each row's ceiling
+(canonical mode: `canonical`, `canonicalLog`, `canonicalBatchG`). The 10 g batch weighs
+exactly those rows at those neat %, scaled to 10 g, through the same weighing steps
+(round, IFRA step-down, band repair, snap if overfilled), so it holds the same
+materials; a 10 g row weighs more than its 7 g twin, so the floor cannot drop it (if it
+ever could, the compile names it as a broken lock rather than hiding it). The 10 g log
+is the 7 g log up to its IFRA step-down lines, the 7 g SNAP lines included, then a
+`BATCH 10.00 g · the 7.00 g bottle, scaled — the lines above describe the 7.00 g
+weighing` line, then the 10 g batch's own SNAP / IFRA lines; it keeps the 7 g
+architecture, drops and snaps. The handoff is compile-time only: `canonical` and
+`canonicalLog` (full-precision neat % that carry the salt's /CHAOS drift) are stripped
+before the formula is stored or sealed. If the 7 g batch is infeasible, the 10 g
+compiles on its own.
 
 ### 5.5 Log ("What shaped it")
 
