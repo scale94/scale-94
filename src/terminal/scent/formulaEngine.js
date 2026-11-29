@@ -429,8 +429,11 @@ const limitsByRow = (limits, n) => {
 // rows); Infinity or missing = none. A row other than a shout may sit up to
 // one 0.01 g grain of its stock over it (what weighing to the grain cannot
 // avoid; at AIR a neat grain is several points); a shout, weighed from dilute
-// stocks, is held strictly. True when every ceiled row in `which` holds (all
-// ceiled rows when which is omitted).
+// stocks, is held strictly by these checks. One exception the checks cannot
+// remove: ceilingStepDown never weighs a row under the 0.05 g floor, so a
+// shout already at the floor (typically a muted row at 0.3 × its ceiling) can
+// sit up to one grain of its stock over its ceiling. True when every ceiled
+// row in `which` holds (all ceiled rows when which is omitted).
 const overCeiling = (rows, ceilPct, grams, stocks, j, conc) =>
   round9((grams[j] * stocks[j] / conc) * 100) - ceilPct[j]
   - (isShout(rows[j].materialId) ? 0 : (0.01 * stocks[j] / conc) * 100);
@@ -1019,7 +1022,14 @@ export function computeFormula({
   const dropLines = dropped.map((d) => {
     const r = rows[d.index];
     const heirs = namesOf(heirsOf.get(d.index) ?? d.heirs);
-    return `DROP ${r.material.name} · ${d.reason} → its share goes to ${heirs.join(' and ')}`;
+    // a row whose ceiling is under its smallest weighable dose (a non-shout,
+    // never damped out, §5.4) drops because of that ceiling: its line says so
+    const c = clamp.ceilPct[d.index];
+    const smallestPct = (MIN_WEIGH_G * r.stocks[r.stocks.length - 1] / concentrateG) * 100;
+    const why = c < Infinity && smallestPct > c
+      ? ` — its ${c.toFixed(2)}% ceiling is under its smallest weighable dose at ${element}`
+      : '';
+    return `DROP ${r.material.name} · ${d.reason}${why} → its share goes to ${heirs.join(' and ')}`;
   });
   const reserveLines = [...activationOf]
     .filter(([j]) => active[j])

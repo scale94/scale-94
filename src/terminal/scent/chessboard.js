@@ -433,9 +433,13 @@ export function holdCeilings(rows, neat0, active0, concentrateG, regime, hero, e
 // included); neat: their neat grams; regime: the regime id; hero: the hero's
 // materialId or null. Ceilings are % of the design concentrate (concentrateG),
 // on every row (see ceilingTools).
-//   1. DAMP OUT: a row other than a carrier whose smallest weighable dose
+//   1. DAMP OUT: a shout (T4/T5, spec §5.4) whose smallest weighable dose
 //      (0.05 g × weakest stock) is over its ceiling leaves the bottle; its neat
-//      goes to the carriers (only when they have room for all of it).
+//      goes to the carriers (only when they have room for all of it). A
+//      non-shout in that position is not damped out: step 2 holds it at its
+//      ceiling like any other row, and settle then drops it under the 0.05 g
+//      floor (its DROP line names the heir), or it stays at a weighable dose
+//      when no carrier has room (its DAMP line says so).
 //   2. DAMP: a row over its ceiling hands the excess to the layer's carriers
 //      by headroom under their own ceilings, carriers already in the bottle
 //      first, reserves after; what finds no room stays on the row, and its
@@ -467,7 +471,7 @@ export function clampToCeilings(rows, neat0, concentrateG, regime, hero, batchG,
   // 1. DAMP OUT
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (!active[i] || isCarrierRow(r) || !profileOf(r.materialId)) continue;
+    if (!active[i] || !isShout(r.materialId) || !profileOf(r.materialId)) continue;
     if (!(smallestG(i) > ceilingG(i) * (1 + 1e-9))) continue;
     if (t.roomFor(i) < neat[i]) continue; // nowhere to put it: step 2 holds it instead
     const g = neat[i];

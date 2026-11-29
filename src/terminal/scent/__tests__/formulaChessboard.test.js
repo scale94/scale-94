@@ -5,7 +5,8 @@
 // unless a test says otherwise.
 import { describe, it, expect } from 'vitest';
 import {
-  computeFormula, FormulaInfeasible, BATCHES, joinAccord, projectToBands, rawLayerShares,
+  computeFormula, FormulaInfeasible, BATCHES, TARGET_PCT, joinAccord, projectToBands, rawLayerShares,
+  withReserves, applyChaos, neatGramsByRow, ifraLimits,
 } from '../formulaEngine';
 import { buildBaseAccord } from '../baseAccord';
 import { MATERIALS } from '../materials';
@@ -13,7 +14,9 @@ import { NOTE_MATERIALS } from '../noteInterpretation';
 import {
   IMPACT_PROFILES, REGIMES, REGIME_COS, GRANDMASTER_SKELETONS, isShout,
 } from '../compoundingProfile';
-import { aggregateWithImpact, composeRegime, scaffoldLayers } from '../chessboard';
+import {
+  aggregateWithImpact, composeRegime, scaffoldLayers, resolveArchitecture, clampToCeilings,
+} from '../chessboard';
 import { reachableCards } from './reachableCards';
 import { brokenInvariants, concPct, grainPct, weighedConcentrate } from './formulaInvariants';
 
@@ -23,9 +26,10 @@ const byId = new Map(MATERIALS.map((m) => [m.id, m]));
 const byName = new Map(MATERIALS.map((m) => [m.name, m]));
 const nameOf = (id) => byId.get(id).name;
 
-// cos θ inside each regime's band (the measured minimum is 0.337)
+// cos θ inside each regime's band (the measured minimum over all pairs is
+// 0.361, compoundingProfile.js REGIME_COS)
 const COS = {
-  AVANT_GARDE: (0.337 + REGIME_COS.avantBelow) / 2,
+  AVANT_GARDE: (0.361 + REGIME_COS.avantBelow) / 2,
   GRANDMASTER: (REGIME_COS.avantBelow + REGIME_COS.grandmasterBelow) / 2,
   MIDDLEGAME: (REGIME_COS.grandmasterBelow + 1) / 2,
 };
@@ -48,6 +52,19 @@ const pctOf = (f, id) => {
   const r = f.rows.find((x) => x.materialId === id);
   return r ? concPct(f, r) : 0;
 };
+// The engine's stages up to the clamp, run as computeFormula runs them (no
+// /SOL reading): the composed rows, the /CHAOS-drifted rows, the design split
+// and each row's neat share of the concentrate (%) before clampToCeilings.
+function stagesOf(baseAccord, { salt = SALT, reach = 0.15 } = {}) {
+  const joined = joinAccord(baseAccord, MATERIALS);
+  const arch = resolveArchitecture(baseAccord.geometry);
+  const comp = composeRegime(aggregateWithImpact(joined), joined, { ...arch, geometry: baseAccord.geometry }, MATERIALS);
+  const composed = withReserves(scaffoldLayers(comp.rows, MATERIALS).rows, MATERIALS);
+  const split = projectToBands(comp.split ?? rawLayerShares(scaffoldLayers(joined, MATERIALS).rows));
+  const rows = applyChaos(composed, salt, reach);
+  return { arch, comp, composed, rows, split, concPct: neatGramsByRow(rows, split, 100) };
+}
+
 const regimeFloor = (f, regime) => {
   const R = REGIMES[regime];
   if (R.t1FloorBalsamic == null) return R.t1Floor;
@@ -66,14 +83,16 @@ function sweep() {
   for (const [label, card] of reachableCards()) {
     const notes = label.slice(0, label.lastIndexOf(' ('));
     const held = new Set(buildBaseAccord(card, NOTE_MATERIALS, MATERIALS).rows.map((r) => r.materialId));
-    for (const regime of REGIME_IDS) for (const element of ELEMENTS) {
-      for (const [batchName, batch] of Object.entries(BATCHES)) {
+    for (const regime of REGIME_IDS) {
+      // the register's muted rows (ceiling × mutedFactor), as the engine composes them
+      const muted = new Set(stagesOf(accordOf(card, regime)).comp.rows.filter((r) => r.muted).map((r) => r.materialId));
+      for (const element of ELEMENTS) for (const [batchName, batch] of Object.entries(BATCHES)) {
         const where = `${regime} ${notes} ${element}/${batchName}`;
         try {
-          SWEEP.push({ where, regime, element, batch, held, f: compile(card, regime, element, batch) });
+          SWEEP.push({ where, regime, element, batch, held, muted, f: compile(card, regime, element, batch) });
         } catch (err) {
           if (!(err instanceof FormulaInfeasible)) throw err;
-          SWEEP.push({ where, regime, element, batch, held, err });
+          SWEEP.push({ where, regime, element, batch, held, muted, err });
         }
       }
     }
@@ -96,18 +115,30 @@ describe('chess board sweep', () => {
     expect(report(failures)).toEqual(report([]));
   }, 600_000);
 
-  it('no shout material exceeds its ceiling × factor (hero ≤ 2×) as % of the weighed concentrate', () => {
+  // a muted row is held to mutedFactor × its ceiling; at the 0.05 g floor it
+  // may sit up to one grain over (the floor cannot be weighed lower)
+  it('no shout material exceeds its ceiling × factor (hero ≤ 2×, muted ≤ 0.3×) + one grain, as % of the weighed concentrate', () => {
     const failures = [];
-    for (const { where, regime, f } of compiled()) {
+    let mutedRows = 0;
+    let mutedInGrain = 0;
+    for (const { where, regime, f, muted } of compiled()) {
       const R = REGIMES[regime];
       for (const r of f.rows) {
         if (!isShout(r.materialId)) continue;
-        const factor = r.materialId === f.architecture.hero ? R.heroFactor : R.nonHeroFactor;
+        const isMuted = r.materialId !== f.architecture.hero && muted.has(r.materialId);
+        const factor = r.materialId === f.architecture.hero ? R.heroFactor
+          : isMuted ? R.mutedFactor : R.nonHeroFactor;
         const ceiling = IMPACT_PROFILES[r.materialId].softCapConcPct * factor;
         const pct = concPct(f, r);
+        if (isMuted) {
+          mutedRows++;
+          if (pct > ceiling + 1e-9) mutedInGrain++;
+        }
         if (pct > ceiling + grainPct(f, r) + 1e-9) failures.push(`${where}: ${r.materialId} ${pct.toFixed(3)}% > ${ceiling}%`);
       }
     }
+    console.log(`muted rows in the bottle: ${mutedRows}; within one grain over 0.3 × ceiling: ${mutedInGrain}`);
+    expect(mutedRows).toBeGreaterThan(0);
     expect(report(failures)).toEqual(report([]));
   });
 
@@ -116,13 +147,14 @@ describe('chess board sweep', () => {
   it('every row ≤ its ceiling × factor + one grain, or its DAMP line says no carrier had headroom', () => {
     const failures = [];
     const exceptions = Object.fromEntries(REGIME_IDS.map((r) => [r, 0]));
-    for (const { where, regime, f } of compiled()) {
+    for (const { where, regime, f, muted } of compiled()) {
       const R = REGIMES[regime];
       let excepted = false;
       for (const r of f.rows) {
         const p = IMPACT_PROFILES[r.materialId];
         if (!p) continue;
-        const factor = !isShout(r.materialId) ? 1 : r.materialId === f.architecture.hero ? R.heroFactor : R.nonHeroFactor;
+        const factor = !isShout(r.materialId) ? 1 : r.materialId === f.architecture.hero ? R.heroFactor
+          : muted.has(r.materialId) ? R.mutedFactor : R.nonHeroFactor;
         const pct = concPct(f, r);
         if (pct <= p.softCapConcPct * factor + grainPct(f, r) + 1e-9) continue;
         if (f.log.some((l) => l.startsWith(`DAMP ${r.name} stays at `))) { excepted = true; continue; }
@@ -269,21 +301,81 @@ describe.each(Object.entries(BATCHES))('named chess board cases (%s batch)', (_n
     expect(t1Pct(f)).toBeGreaterThanOrEqual(28);
   });
 
-  // Review Focus 3
-  it('reach 0.30, salt all 255: the hero of an Avant-Garde Galbanum card stays ≤ 2 × its ceiling', () => {
-    const card = { topNotes: ['Galbanum'], heartNotes: ['Rose de Mai'], baseNotes: ['Iso E Super', 'Labdanum'] };
-    const salt = new Uint8Array(32).fill(255);
+  // Review Focus 3: /CHAOS drift runs before the clamp, so it cannot push the
+  // hero past 2 × its ceiling. The salt lifts the hero's row (+30 %) and lowers
+  // every other row (−30 %), so the top's other rows give the hero their share.
+  it('reach 0.30, a salt that lifts the hero: the Avant-Garde decanal hero is over 2 × its ceiling before the clamp, ≤ 2 × + one grain in the bottle', () => {
+    const card = { topNotes: ['Bergamot', 'Aldehydes'], heartNotes: ['Heliotrope', 'Violet Absolute'], baseNotes: ['Amber Accord', 'Ambroxide'] };
+    const accord = accordOf(card, 'AVANT_GARDE');
+    const neutral = stagesOf(accord, { salt: new Uint8Array(32).fill(128), reach: 0.3 });
+    expect(neutral.comp.hero).toBe('decanal');
+    const h = neutral.composed.findIndex((r) => r.materialId === 'decanal');
+    expect(neutral.composed[h].layer).toBe('top');
+    const others = neutral.composed.map((r, i) => [r, i]).filter(([r, i]) => i !== h && r.layer === 'top' && !r.reserve);
+    expect(others.length).toBeGreaterThanOrEqual(1); // the top holds ≥ 2 rows
+    expect(others.every(([, i]) => i % 32 !== h % 32)).toBe(true); // none shares the hero's salt byte
+    const salt = new Uint8Array(32).fill(0);
+    salt[h % 32] = 255;
+    const drifted = stagesOf(accord, { salt, reach: 0.3 });
+    const twice = 2 * IMPACT_PROFILES.decanal.softCapConcPct;
+    expect(neutral.concPct[h]).toBeLessThanOrEqual(twice);
+    expect(drifted.concPct[h]).toBeGreaterThan(twice);
     for (const element of ELEMENTS) {
       const f = compile(card, 'AVANT_GARDE', element, batch, { salt, chaosReach: 0.3 });
       expect(brokenInvariants(f, element, batch), element).toEqual([]);
-      expect(f.architecture.hero, element).toBe('galbanum_oil');
-      const r = f.rows.find((x) => x.materialId === 'galbanum_oil');
-      if (r) expect(concPct(f, r), element).toBeLessThanOrEqual(2 * IMPACT_PROFILES.galbanum_oil.softCapConcPct + grainPct(f, r) + 1e-9);
+      expect(f.architecture.hero, element).toBe('decanal');
+      const r = f.rows.find((x) => x.materialId === 'decanal');
+      expect(r, element).toBeTruthy();
+      expect(concPct(f, r), element).toBeLessThanOrEqual(twice + grainPct(f, r) + 1e-9);
+      expect(f.log.some((l) => l.startsWith(`DAMP ${r.name} held at ${twice.toFixed(2)}% of concentrate`)), element).toBe(true);
     }
   });
 
-  // Review Focus 4
-  it('Avant-Garde Clove Bud at FIRE: eugenol is the hero and stays within IFRA', () => {
+  // Review Focus 4: the hero's 2 × ceiling is more than IFRA allows at FIRE, so
+  // IFRA, not the ceiling, sets the hero's dose, and the bottle holds it (own
+  // limit and every standard the hero carries).
+  it.each([
+    ['citral', 'top'],
+    ['ylang_ylang_oil', 'heart'],
+  ])('Avant-Garde at FIRE: IFRA binds the %s hero (%s) and the bottle holds its limits', (heroId, layer) => {
+    const m = byId.get(heroId);
+    const rows = [{ materialId: heroId, parts: 50 }];
+    for (const id of ['bergamot_oil', 'hedione', 'iso_e_super']) rows.push({ materialId: id, parts: 10 });
+    const baseAccord = { rows, geometry: { cosTheta: COS.AVANT_GARDE } };
+    // the hero's allowance, % of product: its own limit and each standard it carries
+    const allowance = Math.min(
+      ...[m.ifraCat4MaxPct, ...(m.ifraConstituents ?? [])
+        .filter((c) => c.standardCat4MaxPct != null && c.pctInMaterial > 0)
+        .map((c) => c.standardCat4MaxPct / (c.pctInMaterial / 100))].filter((x) => x != null),
+    );
+    const twiceProduct = 2 * IMPACT_PROFILES[heroId].softCapConcPct * TARGET_PCT.FIRE / 100;
+    expect(twiceProduct).toBeGreaterThan(allowance);
+    // before IFRA: after the clamp the hero is still above its allowance
+    const st = stagesOf(baseAccord);
+    expect(st.comp.hero).toBe(heroId);
+    const h = st.rows.findIndex((r) => r.materialId === heroId);
+    expect(st.rows[h].layer).toBe(layer);
+    const concentrateG = batch.grams * TARGET_PCT.FIRE / 100;
+    const neat = neatGramsByRow(st.rows, st.split, concentrateG);
+    const clamp = clampToCeilings(st.rows, neat, concentrateG, st.arch.regime, heroId, batch.grams, ifraLimits(st.rows), { element: 'FIRE' });
+    expect(clamp.neat[h] / batch.grams * 100).toBeGreaterThan(allowance);
+    // in the bottle: at or under its own limit and every standard it carries
+    const f = computeFormula({ baseAccord, salt: SALT, kit: MATERIALS, batch, modulators: { element: 'FIRE', restWeeks: 4, solTilt: null, chaosReach: null } });
+    expect(brokenInvariants(f, 'FIRE', batch)).toEqual([]);
+    expect(f.architecture.hero).toBe(heroId);
+    const r = f.rows.find((x) => x.materialId === heroId);
+    expect(r).toBeTruthy();
+    expect(r.neatPct).toBeLessThanOrEqual(m.ifraCat4MaxPct + 1e-9);
+    const entries = f.ifra.filter((e) => e.materialId === heroId || (e.materialIds ?? []).includes(heroId));
+    expect(entries.length).toBeGreaterThanOrEqual(1);
+    for (const e of entries) {
+      expect(e.ok, e.standard ?? e.materialId).toBe(true);
+      expect(e.neatPct, e.standard ?? e.materialId).toBeLessThanOrEqual(e.limitPct + 1e-9);
+    }
+    expect(r.neatPct).toBeLessThan(twiceProduct);
+  });
+
+  it('Avant-Garde Clove Bud at FIRE: eugenol is the hero and stays within IFRA (its 2 × ceiling is under its IFRA limit)', () => {
     const card = { topNotes: ['Bergamot'], heartNotes: ['Clove Bud'], baseNotes: ['Iso E Super'] };
     const f = compile(card, 'AVANT_GARDE', 'FIRE', batch);
     expect(brokenInvariants(f, 'FIRE', batch)).toEqual([]);

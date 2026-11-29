@@ -17,7 +17,8 @@ import { REAL_ACCORD, ENVELOPE_META } from './accordFixture';
 const ELEMENTS = ['AIR', 'WATER', 'EARTH', 'FIRE'];
 const SALT = new Uint8Array(32).fill(128);
 const COS = {
-  AVANT_GARDE: (0.337 + REGIME_COS.avantBelow) / 2,
+  // 0.361: the measured minimum cos θ over all pairs (compoundingProfile.js, REGIME_COS)
+  AVANT_GARDE: (0.361 + REGIME_COS.avantBelow) / 2,
   GRANDMASTER: (REGIME_COS.avantBelow + REGIME_COS.grandmasterBelow) / 2,
   MIDDLEGAME: (REGIME_COS.grandmasterBelow + 1) / 2,
 };
