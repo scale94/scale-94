@@ -339,7 +339,8 @@ describe('per-source log', () => {
       }
       const tail = f.log.slice(4);
       expect(tail.length).toBeGreaterThan(0); // the fixture always drops fx-base-dust
-      for (const l of tail) expect(/^(ROUTE IFRA |IFRA |DROP )/.test(l)).toBe(true);
+      // chess board lines (ARCHITECTURE, PRUNE, SCAFFOLD, DAMP, DAMP OUT, SPACE) join the tail
+      for (const l of tail) expect(/^(ARCHITECTURE |PRUNE |SCAFFOLD |DAMP |DAMP OUT |SPACE |ROUTE IFRA |IFRA |DROP )/.test(l)).toBe(true);
       expect(f.log.some((l) => l.startsWith('DROP Fixture Dust'))).toBe(true);
     },
   );

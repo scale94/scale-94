@@ -84,6 +84,10 @@ export const REGIMES = deepFreeze({
   GRANDMASTER: {
     id: 'GRANDMASTER', maxShout: 4, maxShoutPerLayer: 2, heroFactor: 1, nonHeroFactor: 1,
     mutedFactor: 0.3, t1Floor: 31, t1FloorBalsamic: 24,
+    // template rescale (chess board Task 4): in a layer where the template asks
+    // for carriers the card lacks, the card's own groups still hold at least
+    // this share of the layer (compounding heuristic, perfumery judgement)
+    cardLayerFloor: 0.25,
   },
   MIDDLEGAME: {
     id: 'MIDDLEGAME', maxShout: 3, maxShoutPerLayer: 2, heroFactor: 1, nonHeroFactor: 1,

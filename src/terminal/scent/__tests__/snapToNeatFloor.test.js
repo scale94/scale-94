@@ -57,7 +57,7 @@ describe('snap to the neat floor', () => {
     expect(f.snapped).toHaveLength(1);
     const at = f.log.findIndex((l) => l.startsWith('SNAP'));
     expect(f.log[3]).toMatch(/^\/CHAOS/);
-    for (const l of f.log.slice(4, at)) expect(l).toMatch(/^(SCAFFOLD|ROUTE) /);
+    for (const l of f.log.slice(4, at)) expect(l).toMatch(/^(ARCHITECTURE|PRUNE|SCAFFOLD|DAMP|SPACE|ROUTE) /);
     for (const l of f.log.slice(at + 1)) expect(l).toMatch(/^(IFRA|DROP) /);
     const [s] = f.snapped;
     expect(f.log[at]).toBe(

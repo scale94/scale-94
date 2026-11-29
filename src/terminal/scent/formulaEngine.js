@@ -4,25 +4,32 @@
 // modulators into a weighable formula for one batch. The pipeline is factored
 // into small pure steps so later tasks can insert modulation between them:
 //
-//   joinAccord → scaffoldLayers (chessboard.js) → withReserves →
-//   rawLayerShares → projectToBands → applySolTilt → applyChaos (per-row
-//   drift) → neatGramsByRow → settle (IFRA cap ⇄ stock selection; IFRA
-//   limits are per standard, summed across rows — ifraLimits; excess and
-//   dropped shares go to the layer's CARRIERS)
-//   → roundWeighed (per-layer largest remainder) → ifraStepDown → bandRepair
+//   joinAccord → resolveArchitecture → aggregateWithImpact → composeRegime
+//   → scaffoldLayers (chessboard.js) → withReserves →
+//   rawLayerShares → projectToBands (Grandmaster: the template split) →
+//   applySolTilt → applyChaos (per-row drift) → neatGramsByRow →
+//   clampToCeilings (chessboard.js: DAMP OUT, DAMP, SPACE) → settle (IFRA
+//   cap ⇄ stock selection; IFRA limits are per standard, summed across rows —
+//   ifraLimits; excess and dropped shares go to the layer's CARRIERS)
+//   → roundWeighed (per-layer largest remainder) → ifraStepDown →
+//   ceilingStepDown → bandRepair
 //   → (only if the batch overfills: snapToNeatFloor, then weigh again)
 //   → assemble (+ strength guard)
 //
 // The log carries exactly one line per source (ELEMENT, /SOL, /LUNAR, /CHAOS),
-// then any scaffold, IFRA route, snap, IFRA step-down and drop-out lines.
+// then ARCHITECTURE, prune, scaffold, damp / space, IFRA route, snap, IFRA
+// step-down and drop-out lines. A line that names where mass went names the
+// rows that hold it in the bottle (drop heirs followed to the end).
 //
 // No dead-ends (chess board spec §5.4): the engine adds or routes mass only to
 // CARRIERS (compoundingProfile.js), never to a shout (T4/T5) row. A carrier the
 // card does not hold rides along as a reserve row (parts 0, inactive) until
-// IFRA excess or a dropped share reaches it.
+// IFRA excess, a ceiling's excess, the space floor or a dropped share reaches it.
 
-import { CARRIERS, isShout } from './compoundingProfile';
-import { scaffoldLayers } from './chessboard';
+import { CARRIERS, IMPACT_PROFILES, isShout } from './compoundingProfile';
+import {
+  scaffoldLayers, resolveArchitecture, aggregateWithImpact, composeRegime, clampToCeilings, clampLine,
+} from './chessboard';
 
 export const TARGET_PCT = Object.freeze({ AIR: 4, WATER: 10, EARTH: 18, FIRE: 25 });
 export const BANDS = Object.freeze({ top: [15, 25], heart: [30, 40], base: [40, 55] });
@@ -412,6 +419,46 @@ const limitsByRow = (limits, n) => {
   return byRow;
 };
 
+// Compounding ceilings in the weighed bottle (chess board §5.4): ceilPct[i] is
+// row i's ceiling as % of the weighed concentrate (Σ grams × stock over active
+// rows); Infinity or missing = none. True when every ceiled row in `which`
+// holds (all ceiled rows when which is omitted).
+function ceilingsHold(ceilPct, grams, stocks, active, which) {
+  if (!ceilPct) return true;
+  let conc = 0;
+  for (let j = 0; j < grams.length; j++) if (active[j]) conc += grams[j] * stocks[j];
+  const check = which ?? ceilPct.map((_, j) => j);
+  for (const j of check) {
+    if (!active[j] || !(ceilPct[j] < Infinity)) continue;
+    if (round9((grams[j] * stocks[j] / conc) * 100) > ceilPct[j]) return false;
+  }
+  return true;
+}
+
+// After rounding and the IFRA step-down the weighed concentrate can sit a
+// little under the design one, so a row held at its ceiling of the design
+// concentrate can read a grain over it in the bottle: step it down 0.01 g at a
+// time (never under 0.05 g) until every ceiling holds in the weighed bottle.
+// A grain-level correction, like rounding: not logged.
+export function ceilingStepDown(rows, grams, stocks, active, ceilPct) {
+  const out = grams.slice();
+  if (!ceilPct) return out;
+  for (let iter = 0; iter < 64 * rows.length; iter++) {
+    let conc = 0;
+    for (let j = 0; j < rows.length; j++) if (active[j]) conc += out[j] * stocks[j];
+    let pick = -1;
+    let most = 0;
+    for (let j = 0; j < rows.length; j++) {
+      if (!active[j] || !(ceilPct[j] < Infinity) || !(out[j] > MIN_WEIGH_G + WEIGH_EPS)) continue;
+      const over = round9((out[j] * stocks[j] / conc) * 100) - ceilPct[j];
+      if (over > most) { most = over; pick = j; }
+    }
+    if (pick < 0) break;
+    out[pick] = round2(out[pick] - 0.01);
+  }
+  return out;
+}
+
 // ── step 4: stock selection ─────────────────────────────────────────────────
 
 // Strongest stock s (stocks sorted descending) with neat / s ≥ MIN_WEIGH_G,
@@ -456,24 +503,84 @@ function raiseLastCarrier(rows, neat, active, droppedSet, c, batchG, limits, pin
   return { neat: out, takenG: need };
 }
 
+// The rows that would take row i's share if it dropped now.
+// A transparent-space (tier 1) row hands its share to the layer's tier-1
+// carriers when it has any, so a drop never thins the transparent space.
+const heirsFor = (rows, active, droppedSet, i) => {
+  const heirs = routePool(rows, rows[i].layer)
+    .filter((j) => j !== i && (active[j] || (rows[j].reserve && !droppedSet.has(j))));
+  if (IMPACT_PROFILES[rows[i].materialId]?.tier !== 1) return heirs;
+  const space = heirs.filter((j) => IMPACT_PROFILES[rows[j].materialId]?.tier === 1);
+  return space.length ? space : heirs;
+};
+
+// How a dropped share splits over its heirs: by parts, equally when none
+// holds parts. [[index, fraction]] for the heirs that take anything.
+function heirShares(rows, heirs) {
+  const partsSum = heirs.reduce((sum, j) => sum + rows[j].parts, 0);
+  return heirs.map((j) => [j, partsSum > 0 ? rows[j].parts / partsSum : 1 / heirs.length])
+    .filter(([, f]) => f > 0);
+}
+
+// Drops row `worst` (it fits no stock and no lift saves it) and hands its neat
+// grams to its layer's carriers (held or reserve, never a shout row; split by
+// parts, equally when none holds parts). Mutates neat / active / droppedSet /
+// activations; returns the dropped record ({ materialId, reason, index, heirs:
+// the receiving row indices }).
+function dropRow(rows, neat, active, droppedSet, worst, activations) {
+  const r = rows[worst];
+  const weakest = r.stocks[r.stocks.length - 1];
+  active[worst] = false;
+  droppedSet.add(worst);
+  const heirs = heirsFor(rows, active, droppedSet, worst);
+  if (heirs.length === 0) {
+    // the layer may still hold card rows: then it was its last carrier that
+    // could not be weighed, and nothing may take a share but a carrier
+    const others = rows.some((x, j) => j !== worst && active[j] && x.layer === r.layer);
+    throw new FormulaInfeasible(
+      others
+        ? `the ${r.layer}'s last carrier (${r.materialId}) dropped out with no carrier left to take its share`
+        : `every ${r.layer} row dropped out (last: ${r.materialId})`,
+      { layer: r.layer, materialId: r.materialId },
+    );
+  }
+  const split = heirShares(rows, heirs);
+  const takers = split.map(([j]) => j);
+  for (const [j, share] of split) {
+    neat[j] += neat[worst] * share;
+    if (!active[j]) {
+      active[j] = true;
+      if (!activations.has(j)) activations.set(j, `${r.material.name}'s share`);
+    }
+  }
+  neat[worst] = 0;
+  return {
+    materialId: r.materialId,
+    reason: `under ${MIN_WEIGH_G.toFixed(2)} g even from its weakest stock (${stockLabel(weakest)})`,
+    index: worst,
+    heirs: takers,
+  };
+}
+
 // Settles IFRA caps and stock selection together (ruling R1): cap, select,
 // and if a row fits no stock, drop the worst such row, hand its neat grams to
-// its layer's carriers (held or reserve, never a shout row; split by parts,
-// equally when none holds parts), and go again until stable. A layer whose
+// its layer's carriers (dropRow), and go again until stable. A layer whose
 // last card row drops keeps its carriers, so it can only empty out when its
-// carriers fail the floor too. Reserves start inactive unless start[i] > 0.
+// carriers fail the floor too. Reserves start inactive unless start[i] > 0;
+// a row in `excluded` (damped out by clampToCeilings) never takes part.
 // The layer's last carrier is never dropped while the layer's other rows can
 // lift it to its smallest weighable dose (raiseLastCarrier): a dropped trace
 // handed to a lone carrier would otherwise empty the layer.
 // Returns { active, neat, stocks, dropped, routes, activations, raises }:
+//   dropped     [{ materialId, reason, index, heirs: row indices }]
 //   routes      [{ limit, taker }] once per (limit, taker) pair, in order
 //   activations Map index → what the reserve took first
 //   raises      [{ index, takenG }] each lift of a last carrier
-export function settle(rows, neat0, batchG, limits = ifraLimits(rows), pinned = new Set()) {
-  const active = rows.map((r, i) => !r.reserve || neat0[i] > 0);
-  let neat = neat0.slice();
+export function settle(rows, neat0, batchG, limits = ifraLimits(rows), pinned = new Set(), excluded = new Set()) {
+  const active = rows.map((r, i) => !excluded.has(i) && (!r.reserve || neat0[i] > 0));
+  let neat = neat0.map((x, i) => (excluded.has(i) ? 0 : x));
   const dropped = [];
-  const droppedSet = new Set();
+  const droppedSet = new Set(excluded);
   const routes = [];
   const routeKeys = new Set();
   const activations = new Map();
@@ -488,53 +595,40 @@ export function settle(rows, neat0, batchG, limits = ifraLimits(rows), pinned = 
   for (let iter = 0; iter <= 2 * rows.length + 1; iter++) {
     neat = applyIfraCaps(rows, neat, active, batchG, limits, { reserveOk, onMove });
     for (let j = 0; j < rows.length; j++) if (!active[j] && rows[j].reserve && neat[j] > 0) active[j] = true;
-    let worst = -1;
-    let worstRatio = Infinity;
+    // rows that fit no stock: the card's rows before the carriers (a carrier
+    // is where a dropped share goes, so it drops last and may yet be weighed),
+    // then worst (smallest dose ÷ weakest stock) first
+    const failing = [];
     for (let i = 0; i < rows.length; i++) {
-      if (!active[i]) continue;
-      if (selectStock(rows[i].stocks, neat[i]) !== null) continue;
-      const ratio = neat[i] / rows[i].stocks[rows[i].stocks.length - 1];
-      if (ratio < worstRatio) { worstRatio = ratio; worst = i; }
+      if (!active[i] || selectStock(rows[i].stocks, neat[i]) !== null) continue;
+      failing.push([i, neat[i] / rows[i].stocks[rows[i].stocks.length - 1], isCarrier(rows[i]) ? 1 : 0]);
     }
+    failing.sort((p, q) => p[2] - q[2] || p[1] - q[1] || p[0] - q[0]);
+    const worst = failing.length ? failing[0][0] : -1;
     if (worst < 0) {
       const stocks = rows.map((r, i) => (active[i] ? selectStock(r.stocks, neat[i]) : null));
       return { active, neat, stocks, dropped, routes, activations, raises };
     }
-    const r = rows[worst];
-    const weakest = r.stocks[r.stocks.length - 1];
     const raise = raiseLastCarrier(rows, neat, active, droppedSet, worst, batchG, limits, pinned);
     if (raise) {
       neat = raise.neat;
       raises.push({ index: worst, takenG: raise.takenG });
       continue;
     }
-    active[worst] = false;
-    droppedSet.add(worst);
-    const heirs = routePool(rows, r.layer)
-      .filter((j) => j !== worst && (active[j] || (rows[j].reserve && !droppedSet.has(j))));
-    if (heirs.length === 0) {
-      throw new FormulaInfeasible(
-        `every ${r.layer} row dropped out (last: ${r.materialId})`,
-        { layer: r.layer, materialId: r.materialId },
-      );
+    // Only carriers are left failing (they sort last). Of the failing rows
+    // of this layer, drop first the one whose share lets an heir be weighed
+    // (two failing carriers: the one that can take the other's share stays);
+    // a last carrier with no heir at all is never dropped while another
+    // failing row of its layer can hand it its share.
+    let victim = worst;
+    if (isCarrier(rows[worst])) {
+      const layerFailing = failing.filter(([i]) => rows[i].layer === rows[worst].layer).map(([i]) => i);
+      const lands = (c) => heirShares(rows, heirsFor(rows, active, droppedSet, c))
+        .some(([j, f]) => selectStock(rows[j].stocks, neat[j] + neat[c] * f) !== null);
+      const stranded = (c) => heirsFor(rows, active, droppedSet, c).length === 0;
+      victim = layerFailing.find(lands) ?? layerFailing.find((c) => !stranded(c)) ?? worst;
     }
-    const partsSum = heirs.reduce((sum, j) => sum + rows[j].parts, 0);
-    const share = (j) => (partsSum > 0 ? rows[j].parts / partsSum : 1 / heirs.length);
-    const takers = heirs.filter((j) => share(j) > 0);
-    for (const j of takers) {
-      neat[j] += neat[worst] * share(j);
-      if (!active[j]) {
-        active[j] = true;
-        if (!activations.has(j)) activations.set(j, `${name(worst)}'s share`);
-      }
-    }
-    dropped.push({
-      materialId: r.materialId,
-      reason: `under ${MIN_WEIGH_G.toFixed(2)} g even from its weakest stock (${stockLabel(weakest)})`,
-      index: worst,
-      heirs: takers.map(name),
-    });
-    neat[worst] = 0;
+    dropped.push(dropRow(rows, neat, active, droppedSet, victim, activations));
   }
   throw new FormulaInfeasible('formula did not settle');
 }
@@ -554,7 +648,7 @@ export function settle(rows, neat0, batchG, limits = ifraLimits(rows), pinned = 
 // Every row's floor is set before any grain goes up, so a grain-up is checked
 // against the IFRA limits (decision B: summed by standard, across layers)
 // with every other row already in the bottle.
-export function roundWeighed(rows, neat, stocks, active, batchG, limits = ifraLimits(rows)) {
+export function roundWeighed(rows, neat, stocks, active, batchG, limits = ifraLimits(rows), ceilPct = null) {
   const byRow = limitsByRow(limits, rows.length);
   const grams = neat.map(() => 0);
   const exact = neat.map(() => 0);
@@ -577,7 +671,10 @@ export function roundWeighed(rows, neat, stocks, active, batchG, limits = ifraLi
       if (!(Math.abs(deficit - step) < Math.abs(deficit))) continue;
       const prev = grams[i];
       grams[i] = round2(prev + 0.01);
-      if (!limitsHold(limits, byRow, i, grams, stocks, batchG)) { grams[i] = prev; continue; }
+      if (!limitsHold(limits, byRow, i, grams, stocks, batchG) || !ceilingsHold(ceilPct, grams, stocks, active, [i])) {
+        grams[i] = prev;
+        continue;
+      }
       deficit -= step;
     }
   }
@@ -618,7 +715,7 @@ export function bandMiss(split) {
 // share can miss its band by at most one grain of the coarsest weighed stock,
 // as a share of the weighed concentrate:
 //   0.01 g × max stock ÷ Σ(grams × stock) × 100   (pt)
-export function bandRepair(rows, grams, stocks, active, batchG, targetPct, limits = ifraLimits(rows)) {
+export function bandRepair(rows, grams, stocks, active, batchG, targetPct, limits = ifraLimits(rows), ceilPct = null) {
   const byRow = limitsByRow(limits, rows.length);
   const out = grams.slice();
   const live = [];
@@ -638,6 +735,8 @@ export function bandRepair(rows, grams, stocks, active, batchG, targetPct, limit
         const prev = out[i];
         out[i] = next;
         if (d > 0 && !limitsHold(limits, byRow, i, out, stocks, batchG)) { out[i] = prev; continue; }
+        // a grain up can break the row's ceiling, a grain down every other row's
+        if (!ceilingsHold(ceilPct, out, stocks, active, d > 0 ? [i] : undefined)) { out[i] = prev; continue; }
         const weighed = live.reduce((s, j) => s + out[j], 0);
         const m = bandMiss(weighedSplitOf(view()));
         const ok = weighed <= batchG + WEIGH_EPS && strengthOk();
@@ -664,12 +763,17 @@ export function bandRepair(rows, grams, stocks, active, batchG, targetPct, limit
 // proportion to their neat grams, so the layer share and the strength are
 // unchanged. A snapped row is pinned: it never gives grams back. Returns { neat, record } for a
 // fresh settle, or null when no row can snap.
-export function snapToNeatFloor(rows, w, batchG, limits = ifraLimits(rows), pinned = new Set()) {
+export function snapToNeatFloor(rows, w, batchG, limits = ifraLimits(rows), pinned = new Set(), ceilPct = null) {
   const byRow = limitsByRow(limits, rows.length);
   const candidates = [];
   for (let i = 0; i < rows.length; i++) {
     if (!w.active[i] || !(w.stocks[i] < 1) || rows[i].stocks[0] !== 1) continue;
     if (!(w.neat[i] < MIN_WEIGH_G - WEIGH_EPS)) continue;
+    // a snap that would put a row over its compounding ceiling never happens
+    if (ceilPct && ceilPct[i] < Infinity) {
+      const conc = w.neat.reduce((sum, x, j) => sum + (w.active[j] ? x : 0), 0);
+      if ((MIN_WEIGH_G / conc) * 100 > ceilPct[i]) continue;
+    }
     candidates.push(i);
   }
   candidates.sort((a, b) => w.grams[b] - w.grams[a] || a - b);
@@ -767,16 +871,19 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
   const batchG = batch.grams;
 
   const joined = joinAccord(baseAccord, kit);
-  // scaffolding first, reserves after, as separate steps: later chess board
-  // stages slot in between joinAccord and scaffoldLayers
-  const scaffold = scaffoldLayers(joined, kit);
+  // chess board (spec §5.4): the regime from the sealed geometry, loud
+  // materials damped, the shouts pruned (Grandmaster: a template's structure),
+  // then every layer scaffolded so it can hold its share
+  const arch = resolveArchitecture(baseAccord.geometry);
+  const comp = composeRegime(aggregateWithImpact(joined), joined, { ...arch, geometry: baseAccord.geometry }, kit);
+  const scaffold = scaffoldLayers(comp.rows, kit);
   for (const k of LAYERS) {
     if (!scaffold.rows.some((r) => r.layer === k)) {
       throw new FormulaInfeasible(`accord has no ${k} row`, { layer: k });
     }
   }
   const composed = withReserves(scaffold.rows, kit);
-  let designSplit = projectToBands(rawLayerShares(composed));
+  let designSplit = projectToBands(comp.split ?? rawLayerShares(composed));
   let solLine = labels.solAbsent || '/SOL unwitnessed — the sun left the top notes alone';
   if (!isAbsent(solTilt)) {
     const tilt = applySolTilt(designSplit, solTilt);
@@ -791,20 +898,25 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
       : `/CHAOS salt → ±${(reach * 100).toFixed(0)}% per-row drift`);
   const rows = applyChaos(composed, salt, reach);
   const concentrateG = (batchG * targetPct) / 100;
-  const neat0 = neatGramsByRow(rows, designSplit, concentrateG);
-
   const limits = ifraLimits(rows);
+  // after /CHAOS, so drift cannot push a shout over its ceiling
+  const clamp = clampToCeilings(rows, neatGramsByRow(rows, designSplit, concentrateG), concentrateG,
+    arch.regime, comp.hero, batchG, limits, { element });
+  const neat0 = clamp.neat;
+  const dampedOut = new Set(clamp.entries.filter((e) => e.kind === 'DAMP_OUT').map((e) => e.index));
+
   const weigh = (start, pinned) => {
-    const s = settle(rows, start, batchG, limits, pinned);
-    const rounded = roundWeighed(rows, s.neat, s.stocks, s.active, batchG, limits);
+    const s = settle(rows, start, batchG, limits, pinned, dampedOut);
+    const rounded = roundWeighed(rows, s.neat, s.stocks, s.active, batchG, limits, clamp.ceilPct);
     const step = ifraStepDown(rows, rounded, s.stocks, s.active, batchG, limits);
-    const g = bandRepair(rows, step.grams, s.stocks, s.active, batchG, targetPct, limits);
+    const held = ceilingStepDown(rows, step.grams, s.stocks, s.active, clamp.ceilPct);
+    const g = bandRepair(rows, held, s.stocks, s.active, batchG, targetPct, limits, clamp.ceilPct);
     return { ...s, stepLines: step.lines, grams: g };
   };
   // routes, reserve activations and drop heirs are kept from the first settle
   // that made them: a re-settle after a snap starts from grams already routed
-  const routeLines = new Map();
-  const activationOf = new Map();
+  const routesSeen = new Map();
+  const activationOf = new Map(clamp.activations);
   const heirsOf = new Map();
   const raisedOf = new Map();
   const remember = (s) => {
@@ -812,7 +924,7 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     for (const x of s.raises) raisedOf.set(x.index, (raisedOf.get(x.index) ?? 0) + x.takenG);
     for (const { limit, taker } of s.routes) {
       const key = `${limit.key}|${taker}`;
-      if (!routeLines.has(key)) routeLines.set(key, `ROUTE IFRA ${limit.standard} held → excess to ${rows[taker].material.name}`);
+      if (!routesSeen.has(key)) routesSeen.set(key, { standard: limit.standard, taker });
     }
     for (const [j, what] of s.activations) if (!activationOf.has(j)) activationOf.set(j, what);
     for (const d of s.dropped) if (!heirsOf.has(d.index)) heirsOf.set(d.index, d.heirs);
@@ -823,7 +935,7 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
   for (let iter = 0; iter < rows.length; iter++) {
     const weighed = w.grams.reduce((sum, g, i) => sum + (w.active[i] ? g : 0), 0);
     if (round2(batchG - weighed) >= 0) break;
-    const snap = snapToNeatFloor(rows, w, batchG, limits, new Set(snapped.map((x) => x.index)));
+    const snap = snapToNeatFloor(rows, w, batchG, limits, new Set(snapped.map((x) => x.index)), clamp.ceilPct);
     if (!snap) break; // nothing can snap: assemble throws the overfill below
     snapped.push(snap.record);
     w = weigh(snap.neat, new Set(snapped.map((x) => x.index)));
@@ -882,9 +994,31 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     );
   }
 
+  // Log honesty (Task 3 review m2): a row named as taking mass may itself have
+  // dropped later and passed it on; every line names where the mass ended up,
+  // following drop heirs to rows still in the bottle.
+  const finalHolders = (indices) => {
+    const out = [];
+    const seen = new Set();
+    const walk = (j) => {
+      if (seen.has(j)) return;
+      seen.add(j);
+      if (active[j]) { out.push(j); return; }
+      for (const h of heirsOf.get(j) ?? []) walk(h);
+    };
+    for (const j of indices) walk(j);
+    return out.sort((x, y) => x - y);
+  };
+  const namesOf = (indices) => finalHolders(indices).map((j) => rows[j].material.name);
+  const routeLines = new Set();
+  for (const { standard, taker } of routesSeen.values()) {
+    const to = namesOf([taker]);
+    if (to.length) routeLines.add(`ROUTE IFRA ${standard} held → excess to ${to.join(' and ')}`);
+  }
+  const clampLines = clamp.entries.map((e) => clampLine(e, rows, namesOf));
   const dropLines = dropped.map((d) => {
     const r = rows[d.index];
-    const heirs = heirsOf.get(d.index) ?? d.heirs;
+    const heirs = namesOf(heirsOf.get(d.index) ?? d.heirs);
     return `DROP ${r.material.name} · ${d.reason} → its share goes to ${heirs.join(' and ')}`;
   });
   const reserveLines = [...activationOf]
@@ -901,8 +1035,10 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     solLine,
     `${named('/LUNAR', labels.lunar)} ${restWeeks} weeks in the dark`,
     chaosLine,
+    ...comp.lines,
     ...scaffold.lines,
-    ...routeLines.values(),
+    ...clampLines,
+    ...routeLines,
     ...reserveLines,
     ...raiseLines,
     ...snapLines,
@@ -924,6 +1060,9 @@ export function computeFormula({ baseAccord, salt, modulators, batch, kit }) {
     ifra,
     dropped: dropped.map(({ materialId, reason }) => ({ materialId, reason })),
     snapped: snapped.map(({ materialId, fromStock, fromGrams, takenG }) => ({ materialId, fromStock, fromGrams, takenG })),
+    architecture: {
+      regime: arch.regime, template: comp.template?.id ?? null, hero: comp.hero, cosTheta: arch.cosTheta,
+    },
     log,
   };
 }

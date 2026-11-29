@@ -124,14 +124,18 @@ describe('GRANDMASTER_SKELETONS', () => {
     });
   }
 
+  // Task 4: compiled as a Grandmaster (cos theta inside the GM band), so the
+  // skeleton is matched against itself and rebuilt through the template path
   it('every skeleton compiles as a literal accord at WATER, EARTH, FIRE x both batches with 0 drops and every IFRA entry ok', () => {
     const salt = new Uint8Array(32).fill(128);
+    const geometry = { cosTheta: (REGIME_COS.avantBelow + REGIME_COS.grandmasterBelow) / 2 };
     for (const sk of GRANDMASTER_SKELETONS) {
-      const baseAccord = { rows: sk.rows.map((r) => ({ materialId: r.materialId, parts: r.pct })) };
+      const baseAccord = { rows: sk.rows.map((r) => ({ materialId: r.materialId, parts: r.pct })), geometry };
       for (const element of ['WATER', 'EARTH', 'FIRE']) {
         for (const [bn, batch] of Object.entries(BATCHES)) {
           const where = `${sk.id} ${element}/${bn}`;
           const f = computeFormula({ baseAccord, salt, kit: MATERIALS, batch, modulators: { element, restWeeks: 4, solTilt: null, chaosReach: null } });
+          expect(f.architecture.template, where).toBe(sk.id);
           expect(f.dropped, where).toEqual([]);
           expect(f.ifra.every((e) => e.ok), where).toBe(true);
         }

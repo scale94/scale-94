@@ -5,17 +5,14 @@
 // share goes to the carriers, never to a shout (T4/T5) row.
 // Salt fill 128, no /SOL reading, /CHAOS at its default reach.
 import { describe, it, expect } from 'vitest';
-import {
-  computeFormula, FormulaInfeasible, BATCHES, BANDS, TARGET_PCT, MIN_WEIGH_G,
-  ETHANOL_G_PER_ML, FILL_MAX, STRENGTH_TOL_PT, LAYERS, joinAccord,
-} from '../formulaEngine';
+import { computeFormula, FormulaInfeasible, BATCHES, joinAccord } from '../formulaEngine';
 import { buildBaseAccord } from '../baseAccord';
 import { MATERIALS } from '../materials';
 import { NOTE_MATERIALS } from '../noteInterpretation';
 import { isShout } from '../compoundingProfile';
 import { scaffoldLayers } from '../chessboard';
 import { reachableCards } from './reachableCards';
-import { standardTotals } from './standardTotals';
+import { brokenInvariants } from './formulaInvariants';
 
 const ELEMENTS = ['AIR', 'WATER', 'EARTH', 'FIRE'];
 const SALT = new Uint8Array(32).fill(128);
@@ -28,33 +25,6 @@ const compile = (card, element, batch) => computeFormula({
   modulators: { element, restWeeks: 4, solTilt: null, chaosReach: null },
 });
 
-// Every invariant of the global constraints, as a list of broken ones (empty = holds).
-function brokenInvariants(f, element, batch) {
-  const bad = [];
-  if (!(Math.abs(f.actualPct - TARGET_PCT[element]) <= STRENGTH_TOL_PT)) bad.push(`strength ${f.actualPct}`);
-  for (const r of f.rows) {
-    if (!(r.grams >= MIN_WEIGH_G)) bad.push(`${r.materialId} ${r.grams} g under the floor`);
-    if (!(Math.abs(r.grams * 100 - Math.round(r.grams * 100)) < 1e-9)) bad.push(`${r.materialId} not on 0.01 g`);
-  }
-  const weighed = f.rows.reduce((s, r) => s + r.grams, 0);
-  if (!(Math.abs(weighed + f.alcoholGrams - batch.grams) < 0.005)) bad.push('grams do not sum to the batch');
-  if (!(f.alcoholGrams >= 0)) bad.push(`ethanol ${f.alcoholGrams}`);
-  if (!(batch.grams / ETHANOL_G_PER_ML <= FILL_MAX * batch.vialMl)) bad.push('overfilled vial');
-  // weighed split: inside the bands, or outside by at most one grain of the coarsest stock
-  const sums = { top: 0, heart: 0, base: 0 };
-  for (const r of f.rows) sums[r.layer] += r.grams * r.stock;
-  const conc = sums.top + sums.heart + sums.base;
-  const tolPt = (0.01 * Math.max(...f.rows.map((r) => r.stock))) / conc * 100;
-  for (const k of LAYERS) {
-    const share = (sums[k] / conc) * 100;
-    const miss = Math.max(0, BANDS[k][0] - share, share - BANDS[k][1]);
-    if (miss > tolPt + 1e-9) bad.push(`${k} ${share.toFixed(2)}% outside its band`);
-  }
-  if (!f.ifra.every((e) => e.ok && e.neatPct <= e.limitPct + 1e-9)) bad.push('an ifra entry is not ok');
-  for (const [key, t] of standardTotals(f, batch.grams)) if (t.usage > 1 + 1e-9) bad.push(`IFRA ${key} usage ${t.usage}`);
-  return bad;
-}
-
 const expectHolds = (f, element, batch) => expect(brokenInvariants(f, element, batch)).toEqual([]);
 const neatPct = (f, id, batch) => {
   const r = f.rows.find((x) => x.materialId === id);
@@ -65,23 +35,28 @@ describe.each(Object.entries(BATCHES))('named dead-ends (%s batch)', (_name, bat
   it('Clove Bud as the only heart note compiles at FIRE and eugenol holds its IFRA limit', () => {
     // Bergamot (the note) brings Hedione to the heart; under Cardamom the heart
     // holds Eugenol alone and the excess needs the Hedione reserve (spec §2: 177
-    // formulas threw "no uncapped heart row")
+    // formulas threw "no uncapped heart row"). Since the chess board's
+    // compounding ceiling (Task 4) Eugenol is held at 1.8% of concentrate
+    // before IFRA is reached, so the excess leaves on a DAMP line, not a ROUTE.
     for (const top of ['Bergamot', 'Cardamom']) {
       const f = compile({ topNotes: [top], heartNotes: ['Clove Bud'], baseNotes: ['Iso E Super'] }, 'FIRE', batch);
       expectHolds(f, 'FIRE', batch);
       expect(f.rows.some((r) => r.materialId === 'eugenol')).toBe(true);
       expect(neatPct(f, 'eugenol', batch)).toBeLessThanOrEqual(byId.get('eugenol').ifraCat4MaxPct + 1e-9);
-      expect(f.log.some((l) => l.startsWith('ROUTE IFRA Eugenol held → excess to '))).toBe(true);
-      if (top === 'Cardamom') expect(f.log).toContain(`SCAFFOLD ${nameOf('hedione')} takes ${nameOf('eugenol')}'s IFRA excess in the heart`);
+      expect(f.log.some((l) => l.startsWith(`DAMP ${nameOf('eugenol')} held at 1.80% of concentrate (compounding ceiling) → excess to ${nameOf('hedione')}`))).toBe(true);
+      if (top === 'Cardamom') expect(f.log).toContain(`SCAFFOLD ${nameOf('hedione')} takes ${nameOf('eugenol')}'s excess over its ceiling in the heart`);
     }
   });
 
-  it('Lemon Verbena + Cardamom top compiles at FIRE; the Citral total ≤ its limit; a ROUTE line names Bergamot', () => {
+  // Task 4: Citral's compounding ceiling (1.5% of concentrate) now holds it
+  // before the summed Citral standard binds, so its excess reaches Bergamot on
+  // a DAMP line rather than a ROUTE line
+  it('Lemon Verbena + Cardamom top compiles at FIRE; the Citral total ≤ its limit; the excess of Citral goes to Bergamot', () => {
     const f = compile({ topNotes: ['Lemon Verbena', 'Cardamom'], heartNotes: ['Rose de Mai'], baseNotes: ['Iso E Super', 'Labdanum'] }, 'FIRE', batch);
     expectHolds(f, 'FIRE', batch);
     const citral = f.ifra.find((e) => e.standard === 'Citral');
     expect(citral.neatPct).toBeLessThanOrEqual(citral.limitPct + 1e-9);
-    expect(f.log.some((l) => /^ROUTE IFRA Citral held → excess to .*Bergamot/.test(l))).toBe(true);
+    expect(f.log.some((l) => /^(ROUTE IFRA Citral held|DAMP Citral .* held at 1\.50% of concentrate \(compounding ceiling\)) → excess to .*Bergamot/.test(l))).toBe(true);
   });
 
   it('Orris Root as the only top note compiles; the top holds Bergamot; a SCAFFOLD line says so', () => {
@@ -129,38 +104,6 @@ describe.each(Object.entries(BATCHES))('named dead-ends (%s batch)', (_name, bat
   });
 });
 
-// Named, inspected exceptions (spec G1). Each is a FIRE overfill: a 10%-only
-// shout liquid (decanal, cis-3-hexenol, galbanum) carries 9–10% of the
-// concentrate as neat, so its 10% stock alone weighs 1.5–1.8 g and the
-// weighed stocks pass the batch weight. No Task 3 repair (scaffold, IFRA
-// route, drop route) moves mass off a row that is legal but too dilute; the
-// compounding ceilings of chess board Task 4 (decanal ≤ 1.0%, cis-3-hexenol
-// ≤ 0.9%, galbanum ≤ 1.2% of concentrate) close them, and Task 4 empties
-// this list. Keyed by note list (the reachableCards label before the pair).
-const OVERFILL_UNTIL_CEILINGS = new Set([
-  'Osmanthus+Tiare | Iris Pallida+Gardenia | Australian Sandalwood+Vanilla Absolute FIRE/small',
-  'Osmanthus+Tiare | Iris Pallida+Gardenia | Australian Sandalwood+Vanilla Absolute FIRE/large',
-  'Aldehydes+Peach Blossom | Iris+Ylang-Ylang Extra+Clove Bud | Sandalwood+Benzoin Siam FIRE/small',
-  'Aldehydes+Peach Blossom | Iris+Ylang-Ylang Extra+Clove Bud | Sandalwood+Benzoin Siam FIRE/large',
-  'Aldehydes+Peach Blossom | Iris+Ylang-Ylang Extra+Clove Bud | Oud Kyara+Benzoin Siam FIRE/small',
-  'Aldehydes+Peach Blossom | Iris+Ylang-Ylang Extra+Clove Bud | Oud Kyara+Benzoin Siam FIRE/large',
-  'Violet Leaf+Aldehydes | Muguet+Violet Absolute | Birch Tar+Ambroxide FIRE/small',
-  'Violet Leaf+Aldehydes | Muguet+Violet Absolute | Birch Tar+Ambroxide FIRE/large',
-  'Violet Leaf+Aldehydes | Muguet+Violet Absolute+Cinnamon Bark | Birch Tar+Ambroxide FIRE/small',
-  'Violet Leaf+Aldehydes | Muguet+Violet Absolute+Cinnamon Bark | Birch Tar+Ambroxide FIRE/large',
-  'Violet Leaf+Aldehydes | Muguet+Violet Absolute+Cinnamon Bark | Castoreum+Ambroxide FIRE/small',
-  'Violet Leaf+Aldehydes | Muguet+Violet Absolute+Cinnamon Bark | Castoreum+Ambroxide FIRE/large',
-  'Tiare+Violet Leaf | Tuberose+Iris | Vetiver Bourbon+Sandalwood FIRE/large',
-  'Tiare+Violet Leaf | Tuberose+Iris | Civet Absolute+Sandalwood FIRE/large',
-  'Tiare+Violet Leaf | Tuberose+Iris+Rose Absolute | Vetiver Bourbon+Sandalwood FIRE/small',
-  'Tiare+Violet Leaf | Tuberose+Iris+Rose Absolute | Vetiver Bourbon+Sandalwood FIRE/large',
-  'Tiare+Violet Leaf | Tuberose+Iris+Rose Absolute | Civet Absolute+Sandalwood FIRE/large',
-  'Galbanum+Violet Leaf | Ambrette Heart+Iris+Rose Absolute | Civet Absolute+Sandalwood FIRE/small',
-  'Galbanum+Violet Leaf | Ambrette Heart+Iris+Rose Absolute | Civet Absolute+Sandalwood FIRE/large',
-  'Galbanum+Violet Leaf | Ambrette Heart+Iris+Rose Absolute | Vetiver Bourbon+Sandalwood FIRE/small',
-  'Galbanum+Violet Leaf | Ambrette Heart+Iris+Rose Absolute | Vetiver Bourbon+Sandalwood FIRE/large',
-]);
-
 describe('scaffoldLayers (pure)', () => {
   it('appends after the card rows, leaves the input untouched, and names each added row', () => {
     const joined = joinAccord({ rows: [{ materialId: 'beta_ionone', parts: 1 }, { materialId: 'patchouli_oil', parts: 2 }] }, MATERIALS);
@@ -193,7 +136,6 @@ describe('sweep: every reachable card compiles', () => {
 
   it('every reachableCards() card × AIR/WATER/EARTH/FIRE × small/large compiles, and every formula holds bands, strength, floor, IFRA by standard, fill', () => {
     const failures = [];
-    const excepted = [];
     let compiled = 0;
     for (const [label, card] of reachableCards()) {
       const notes = label.slice(0, label.lastIndexOf(' ('));
@@ -211,14 +153,13 @@ describe('sweep: every reachable card compiles', () => {
           if (bad.length) failures.push(`${where}: ${bad.join('; ')}`);
         } catch (err) {
           if (!(err instanceof FormulaInfeasible)) throw err;
-          if (OVERFILL_UNTIL_CEILINGS.has(where) && /^weighed stocks exceed the batch weight/.test(err.message)) excepted.push(where);
-          else failures.push(`${where}: ${err.message}`);
+          failures.push(`${where}: ${err.message}`);
         }
       }
     }
     expect({ failing: failures.length, first10: failures.slice(0, 10) }).toEqual({ failing: 0, first10: [] });
-    // every named exception is still exactly that overfill (none silently fixed or changed)
-    expect(excepted.sort()).toEqual([...OVERFILL_UNTIL_CEILINGS].sort());
-    expect(compiled).toBe(1584 * 8 - OVERFILL_UNTIL_CEILINGS.size);
+    // zero infeasible: the compounding ceilings (Task 4) closed the 21 FIRE
+    // overfills Task 3 had allow-listed
+    expect(compiled).toBe(1584 * 8);
   }, 300_000);
 });

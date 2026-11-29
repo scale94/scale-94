@@ -1,0 +1,308 @@
+// Chess board Task 4 (spec §5.3, §5.4, §5.5, §5.7 items 1–3 and 6): impact
+// aggregation, regime composition, compounding ceilings and the transparent
+// space floor. Each regime is forced with a geometry whose cos θ sits inside
+// its band. Salt fill 128, no /SOL reading, /CHAOS at its default reach,
+// unless a test says otherwise.
+import { describe, it, expect } from 'vitest';
+import { computeFormula, FormulaInfeasible, BATCHES, joinAccord } from '../formulaEngine';
+import { buildBaseAccord } from '../baseAccord';
+import { MATERIALS } from '../materials';
+import { NOTE_MATERIALS } from '../noteInterpretation';
+import {
+  IMPACT_PROFILES, REGIMES, REGIME_COS, GRANDMASTER_SKELETONS, isShout,
+} from '../compoundingProfile';
+import { aggregateWithImpact, composeRegime } from '../chessboard';
+import { reachableCards } from './reachableCards';
+import { brokenInvariants, concPct, grainPct, weighedConcentrate } from './formulaInvariants';
+
+const ELEMENTS = ['AIR', 'WATER', 'EARTH', 'FIRE'];
+const SALT = new Uint8Array(32).fill(128);
+const byId = new Map(MATERIALS.map((m) => [m.id, m]));
+const byName = new Map(MATERIALS.map((m) => [m.name, m]));
+const nameOf = (id) => byId.get(id).name;
+
+// cos θ inside each regime's band (the measured minimum is 0.337)
+const COS = {
+  AVANT_GARDE: (0.337 + REGIME_COS.avantBelow) / 2,
+  GRANDMASTER: (REGIME_COS.avantBelow + REGIME_COS.grandmasterBelow) / 2,
+  MIDDLEGAME: (REGIME_COS.grandmasterBelow + 1) / 2,
+};
+const REGIME_IDS = Object.keys(COS);
+
+const accordOf = (card, regime) => ({
+  ...buildBaseAccord(card, NOTE_MATERIALS, MATERIALS),
+  geometry: { cosTheta: COS[regime] },
+});
+const compile = (card, regime, element, batch, { salt = SALT, chaosReach = null } = {}) => computeFormula({
+  baseAccord: accordOf(card, regime), salt, kit: MATERIALS, batch,
+  modulators: { element, restWeeks: 4, solTilt: null, chaosReach },
+});
+
+const T1 = new Set(Object.keys(IMPACT_PROFILES).filter((id) => IMPACT_PROFILES[id].tier === 1));
+const t1Pct = (f) => f.rows.filter((r) => T1.has(r.materialId)).reduce((s, r) => s + r.grams * r.stock, 0)
+  / weighedConcentrate(f) * 100;
+const maxGrainPct = (f) => Math.max(...f.rows.map((r) => grainPct(f, r)));
+const pctOf = (f, id) => {
+  const r = f.rows.find((x) => x.materialId === id);
+  return r ? concPct(f, r) : 0;
+};
+const regimeFloor = (f, regime) => {
+  const R = REGIMES[regime];
+  if (R.t1FloorBalsamic == null) return R.t1Floor;
+  // the engine reads the 20 % threshold before weighing; the bottle can sit a
+  // grain either side of it, so within a grain the balsamic floor stands
+  const balsamic = pctOf(f, 'benzoin_siam_resinoid') + pctOf(f, 'labdanum_resinoid');
+  return balsamic >= 20 - maxGrainPct(f) - 1e-9 ? R.t1FloorBalsamic : R.t1Floor;
+};
+
+// One compile per reachable card × regime × element × batch, shared by the
+// property tests below (≈ 38,000 formulas).
+let SWEEP = null;
+function sweep() {
+  if (SWEEP) return SWEEP;
+  SWEEP = [];
+  for (const [label, card] of reachableCards()) {
+    const notes = label.slice(0, label.lastIndexOf(' ('));
+    const held = new Set(buildBaseAccord(card, NOTE_MATERIALS, MATERIALS).rows.map((r) => r.materialId));
+    for (const regime of REGIME_IDS) for (const element of ELEMENTS) {
+      for (const [batchName, batch] of Object.entries(BATCHES)) {
+        const where = `${regime} ${notes} ${element}/${batchName}`;
+        try {
+          SWEEP.push({ where, regime, element, batch, held, f: compile(card, regime, element, batch) });
+        } catch (err) {
+          if (!(err instanceof FormulaInfeasible)) throw err;
+          SWEEP.push({ where, regime, element, batch, held, err });
+        }
+      }
+    }
+  }
+  return SWEEP;
+}
+const compiled = () => sweep().filter((x) => x.f);
+const report = (failures) => ({ failing: failures.length, first10: failures.slice(0, 10) });
+
+describe('chess board sweep', () => {
+  it('sweep × 3 regimes × 4 elements × 2 batches: every formula compiles and holds every invariant', () => {
+    const failures = [];
+    for (const x of sweep()) {
+      if (x.err) { failures.push(`${x.where}: ${x.err.message}`); continue; }
+      const bad = brokenInvariants(x.f, x.element, x.batch);
+      if (x.f.architecture?.regime !== x.regime) bad.push(`architecture ${x.f.architecture?.regime}`);
+      if (bad.length) failures.push(`${x.where}: ${bad.join('; ')}`);
+    }
+    expect(sweep().length).toBe(1584 * 3 * 8);
+    expect(report(failures)).toEqual(report([]));
+  }, 600_000);
+
+  it('no shout material exceeds its ceiling × factor (hero ≤ 2×) as % of the weighed concentrate', () => {
+    const failures = [];
+    for (const { where, regime, f } of compiled()) {
+      const R = REGIMES[regime];
+      for (const r of f.rows) {
+        if (!isShout(r.materialId)) continue;
+        const factor = r.materialId === f.architecture.hero ? R.heroFactor : R.nonHeroFactor;
+        const ceiling = IMPACT_PROFILES[r.materialId].softCapConcPct * factor;
+        const pct = concPct(f, r);
+        if (pct > ceiling + grainPct(f, r) + 1e-9) failures.push(`${where}: ${r.materialId} ${pct.toFixed(3)}% > ${ceiling}%`);
+      }
+    }
+    expect(report(failures)).toEqual(report([]));
+  });
+
+  it('T1 share ≥ the regime floor', () => {
+    const failures = [];
+    for (const { where, regime, f } of compiled()) {
+      const floor = regimeFloor(f, regime);
+      const t1 = t1Pct(f);
+      if (t1 < floor - maxGrainPct(f) - 1e-9) failures.push(`${where}: T1 ${t1.toFixed(2)}% < ${floor}%`);
+    }
+    expect(report(failures)).toEqual(report([]));
+  });
+
+  it('at most one primary per register; at most maxShout shout materials, maxShoutPerLayer per layer', () => {
+    const failures = [];
+    for (const { where, regime, f } of compiled()) {
+      const R = REGIMES[regime];
+      const shouts = f.rows.filter((r) => isShout(r.materialId));
+      if (shouts.length > R.maxShout) failures.push(`${where}: ${shouts.length} shouts`);
+      for (const k of ['top', 'heart', 'base']) {
+        const n = shouts.filter((r) => r.layer === k).length;
+        if (n > R.maxShoutPerLayer) failures.push(`${where}: ${n} shouts in the ${k}`);
+      }
+      const registers = new Map();
+      for (const r of shouts) {
+        const reg = IMPACT_PROFILES[r.materialId].register;
+        if (reg) registers.set(reg, [...(registers.get(reg) ?? []), r]);
+      }
+      for (const [reg, members] of registers) {
+        if (members.length > 2) failures.push(`${where}: ${members.length} ${reg} rows`);
+        if (members.length === 2) {
+          const muted = members.some((r) => concPct(f, r) <= R.mutedFactor * IMPACT_PROFILES[r.materialId].softCapConcPct + grainPct(f, r) + 1e-9);
+          if (!muted) failures.push(`${where}: two primary ${reg} rows`);
+        }
+        const hero = f.architecture.hero;
+        if (hero && IMPACT_PROFILES[hero].register === reg && members.length > 1 && members.some((r) => r.materialId === hero)) {
+          failures.push(`${where}: the hero shares its ${reg} register`);
+        }
+      }
+    }
+    expect(report(failures)).toEqual(report([]));
+  });
+
+  it('every DAMP / DAMP OUT / PRUNE / SPACE / SCAFFOLD / ROUTE line names a material that the log\'s numbers bear out', () => {
+    const failures = [];
+    for (const { where, f, held } of compiled()) {
+      const inBottle = new Map(f.rows.map((r) => [r.name, r]));
+      const fail = (line, why) => failures.push(`${where}: ${why} — ${line}`);
+      const droppedLater = (n, line) => f.log.slice(f.log.indexOf(line) + 1).some((l) => l.startsWith(`DROP ${n} · `));
+      const namesIn = (list, line) => {
+        for (const n of list.split(' and ')) if (!inBottle.has(n)) fail(line, `${n} is not in the bottle`);
+      };
+      for (const line of f.log) {
+        let m;
+        if ((m = /^DAMP OUT (.+?) · /.exec(line))) {
+          if (inBottle.has(m[1])) fail(line, 'damped out but weighed');
+          if (!byName.has(m[1])) fail(line, 'unknown material');
+        } else if ((m = /^DAMP (.+?) held at (\d+\.\d+)% of concentrate \(compounding ceiling\) → excess to (.+)$/.exec(line))) {
+          const r = inBottle.get(m[1]);
+          if (r && concPct(f, r) > Number(m[2]) + grainPct(f, r) + 1e-9) fail(line, `weighs ${concPct(f, r).toFixed(3)}%`);
+          namesIn(m[3], line);
+        } else if ((m = /^PRUNE (.+?) · /.exec(line))) {
+          if (inBottle.has(m[1])) fail(line, 'pruned but weighed');
+          if (!byName.has(m[1])) fail(line, 'unknown material');
+        } else if ((m = /^SPACE (.+?) raised to keep \d+% transparent space$/.exec(line))) {
+          if (!inBottle.has(m[1]) && !droppedLater(m[1], line)) fail(line, 'raised but not weighed');
+        } else if (line.startsWith('SCAFFOLD ')) {
+          // an added row is weighed, or a later DROP line says where its share went
+          const n = [...byName.keys()].find((x) => line.startsWith(`SCAFFOLD ${x} `));
+          if (!n || (!inBottle.has(n) && !droppedLater(n, line))) fail(line, 'names no weighed row');
+        } else if ((m = /^ROUTE IFRA .+? held → excess to (.+)$/.exec(line))) {
+          namesIn(m[1], line);
+        } else if ((m = / → its share goes to (.+)$/.exec(line)) && line.startsWith('DROP ')) {
+          namesIn(m[1], line);
+        }
+      }
+      // every row the card did not hold was introduced by a SCAFFOLD line
+      for (const r of f.rows) {
+        if (!held.has(r.materialId) && !f.log.some((l) => l.startsWith(`SCAFFOLD ${r.name} `))) fail(r.materialId, 'added without a SCAFFOLD line');
+      }
+      // every shout the card held and the bottle lacks has the line that removed it
+      for (const id of held) {
+        if (!isShout(id) || f.rows.some((r) => r.materialId === id)) continue;
+        const n = nameOf(id);
+        if (!f.log.some((l) => l.startsWith(`PRUNE ${n} · `) || l.startsWith(`DAMP OUT ${n} · `) || l.startsWith(`DROP ${n} · `))) fail(id, 'vanished without a line');
+      }
+    }
+    expect(report(failures)).toEqual(report([]));
+  });
+});
+
+describe.each(Object.entries(BATCHES))('named chess board cases (%s batch)', (_name, batch) => {
+  it('×PROUST at WATER, Middlegame: decanal ≤ 1.0 %, indole ≤ 0.5 %, isobutyl_quinoline ≤ 0.6 %, gamma_undecalactone ≤ 2.0 %, T1 ≥ 28 %', () => {
+    if (batch !== BATCHES.small) return; // the brief pins the 7 g bottle
+    const card = { topNotes: ['Bergamot', 'Aldehydes'], heartNotes: ['Gardenia', 'Violet Absolute'], baseNotes: ['Castoreum', 'Ambroxide'] };
+    const f = compile(card, 'MIDDLEGAME', 'WATER', batch);
+    expect(brokenInvariants(f, 'WATER', batch)).toEqual([]);
+    expect(f.architecture).toMatchObject({ regime: 'MIDDLEGAME', template: null, hero: null });
+    expect(pctOf(f, 'decanal')).toBeLessThanOrEqual(1.0);
+    expect(pctOf(f, 'indole')).toBeLessThanOrEqual(0.5);
+    expect(pctOf(f, 'isobutyl_quinoline')).toBeLessThanOrEqual(0.6);
+    expect(pctOf(f, 'gamma_undecalactone')).toBeLessThanOrEqual(2.0);
+    expect(t1Pct(f)).toBeGreaterThanOrEqual(28);
+  });
+
+  // Review Focus 3
+  it('reach 0.30, salt all 255: the hero of an Avant-Garde Galbanum card stays ≤ 2 × its ceiling', () => {
+    const card = { topNotes: ['Galbanum'], heartNotes: ['Rose de Mai'], baseNotes: ['Iso E Super', 'Labdanum'] };
+    const salt = new Uint8Array(32).fill(255);
+    for (const element of ELEMENTS) {
+      const f = compile(card, 'AVANT_GARDE', element, batch, { salt, chaosReach: 0.3 });
+      expect(brokenInvariants(f, element, batch), element).toEqual([]);
+      expect(f.architecture.hero, element).toBe('galbanum_oil');
+      const r = f.rows.find((x) => x.materialId === 'galbanum_oil');
+      if (r) expect(concPct(f, r), element).toBeLessThanOrEqual(2 * IMPACT_PROFILES.galbanum_oil.softCapConcPct + grainPct(f, r) + 1e-9);
+    }
+  });
+
+  // Review Focus 4
+  it('Avant-Garde Clove Bud at FIRE: eugenol is the hero and stays within IFRA', () => {
+    const card = { topNotes: ['Bergamot'], heartNotes: ['Clove Bud'], baseNotes: ['Iso E Super'] };
+    const f = compile(card, 'AVANT_GARDE', 'FIRE', batch);
+    expect(brokenInvariants(f, 'FIRE', batch)).toEqual([]);
+    expect(f.architecture.hero).toBe('eugenol');
+    const r = f.rows.find((x) => x.materialId === 'eugenol');
+    expect(r).toBeTruthy();
+    expect((r.grams * r.stock) / batch.grams * 100).toBeLessThanOrEqual(byId.get('eugenol').ifraCat4MaxPct + 1e-9);
+    expect(f.log.some((l) => l.startsWith('ARCHITECTURE AVANT-GARDE · cos θ '))).toBe(true);
+  });
+
+  it('Grandmaster on a skeleton\'s own materials picks that skeleton', () => {
+    for (const sk of GRANDMASTER_SKELETONS) {
+      const baseAccord = {
+        rows: sk.rows.map((r) => ({ materialId: r.materialId, parts: r.pct })),
+        geometry: { cosTheta: COS.GRANDMASTER, novelty: 0.36, coherence: 0.64 },
+      };
+      const f = computeFormula({ baseAccord, salt: SALT, kit: MATERIALS, batch, modulators: { element: 'EARTH', restWeeks: 4, solTilt: null, chaosReach: null } });
+      expect(f.architecture.template, sk.id).toBe(sk.id);
+      expect(f.log[4], sk.id).toBe(`ARCHITECTURE GRANDMASTER · ${sk.name} template · cos θ ${COS.GRANDMASTER.toFixed(3)} (novelty 0.36 · coherence 0.64)`);
+    }
+  });
+});
+
+describe('architecture line and result', () => {
+  const card = { topNotes: ['Bergamot'], heartNotes: ['Rose de Mai'], baseNotes: ['Iso E Super', 'Labdanum'] };
+  const run = (baseAccord) => computeFormula({
+    baseAccord, salt: SALT, kit: MATERIALS, batch: BATCHES.small,
+    modulators: { element: 'WATER', restWeeks: 4, solTilt: null, chaosReach: null },
+  });
+  it('an accord sealed without geometry is a Middlegame, and the log says so after the four source lines', () => {
+    const f = run(buildBaseAccord(card, NOTE_MATERIALS, MATERIALS));
+    expect(f.architecture).toEqual({ regime: 'MIDDLEGAME', template: null, hero: null, cosTheta: null });
+    expect(f.log[4]).toBe('ARCHITECTURE MIDDLEGAME · geometry not sealed with this accord');
+  });
+  it('unreadable geometry → Middlegame, logged as unreadable', () => {
+    const f = run({ ...buildBaseAccord(card, NOTE_MATERIALS, MATERIALS), geometry: { cosTheta: 'x' } });
+    expect(f.log[4]).toBe('ARCHITECTURE MIDDLEGAME · geometry unreadable');
+  });
+  it('a sealed Middlegame names its cos θ', () => {
+    const f = run({ ...buildBaseAccord(card, NOTE_MATERIALS, MATERIALS), geometry: { cosTheta: 0.9 } });
+    expect(f.architecture).toEqual({ regime: 'MIDDLEGAME', template: null, hero: null, cosTheta: 0.9 });
+    expect(f.log[4]).toBe('ARCHITECTURE MIDDLEGAME · cos θ 0.900');
+  });
+});
+
+describe('aggregateWithImpact / composeRegime (pure)', () => {
+  const join = (rows) => joinAccord({ rows }, MATERIALS);
+  it('divides parts by impactWeight and leaves the input untouched', () => {
+    const rows = join([{ materialId: 'hedione', parts: 3 }, { materialId: 'indole', parts: 3 }]);
+    const before = JSON.stringify(rows);
+    const out = aggregateWithImpact(rows);
+    expect(JSON.stringify(rows)).toBe(before);
+    expect(out.map((r) => r.parts)).toEqual([3, 3 / 30]);
+  });
+
+  it('a register keeps one primary and one muted; a third voice is pruned and named, its parts to the layer\'s carriers', () => {
+    // narcotic: ylang 8/8 = 1, γ-undecalactone 8/16 = 0.5, indole 6/30 = 0.2
+    const raw = join([
+      { materialId: 'hedione', parts: 5 }, { materialId: 'ylang_ylang_oil', parts: 8 },
+      { materialId: 'gamma_undecalactone', parts: 8 }, { materialId: 'indole', parts: 6 },
+    ]);
+    const c = composeRegime(aggregateWithImpact(raw), raw, { regime: 'MIDDLEGAME', cosTheta: 0.9, reason: 'geometry' }, MATERIALS);
+    expect(c.rows.map((r) => r.materialId)).toEqual(['hedione', 'ylang_ylang_oil', 'gamma_undecalactone']);
+    expect(c.rows.find((r) => r.materialId === 'gamma_undecalactone').muted).toBe(true);
+    expect(c.rows.find((r) => r.materialId === 'hedione').parts).toBeCloseTo(5 + 0.2, 12);
+    expect(c.hero).toBeNull();
+    expect(c.lines).toContain(`PRUNE ${nameOf('indole')} · a third narcotic voice — the register keeps ${nameOf('ylang_ylang_oil')}`);
+  });
+
+  it('Avant-Garde crowns the shout with the largest raw parts; its register keeps only the hero', () => {
+    const raw = join([
+      { materialId: 'hedione', parts: 5 }, { materialId: 'indole', parts: 9 }, { materialId: 'ylang_ylang_oil', parts: 8 },
+    ]);
+    const c = composeRegime(aggregateWithImpact(raw), raw, { regime: 'AVANT_GARDE', cosTheta: 0.4, reason: 'geometry' }, MATERIALS);
+    expect(c.hero).toBe('indole');
+    expect(c.rows.map((r) => r.materialId)).toEqual(['hedione', 'indole']);
+    expect(c.lines[0]).toBe('ARCHITECTURE AVANT-GARDE · cos θ 0.400');
+    expect(c.lines).toContain(`PRUNE ${nameOf('ylang_ylang_oil')} · the hero holds the narcotic register alone — the register keeps ${nameOf('indole')}`);
+  });
+});

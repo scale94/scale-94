@@ -111,10 +111,15 @@ describe('formula coverage through the real kit (Review Focus 5)', () => {
     }
   });
 
-  it('the cross-row citral total binds somewhere in the matrix (decision B is exercised)', () => {
+  // Task 4: the compounding ceilings now hold citral (1.5% of concentrate)
+  // before the summed standard binds on any card, so this pins that the
+  // total is still summed across rows and held, not that it binds (the
+  // binding case lives in ifraStandards.test.js on fixtures)
+  it('the cross-row citral total is summed across rows somewhere in the matrix (decision B is exercised)', () => {
     const citral = ok.flatMap(({ f }) => f.ifra.filter((e) => e.standard === 'Citral'));
     expect(citral.length).toBeGreaterThan(0);
-    expect(Math.max(...citral.map((e) => e.neatPct))).toBeGreaterThan(0.6 * 0.95);
+    expect(citral.some((e) => e.materialIds.length >= 2)).toBe(true);
+    expect(Math.max(...citral.map((e) => e.neatPct))).toBeLessThanOrEqual(0.6 + 1e-9);
   });
 
   it('every resinous family card now compiles in at least one element (heart bridge)', () => {
