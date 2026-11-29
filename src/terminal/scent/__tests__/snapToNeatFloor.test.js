@@ -30,8 +30,11 @@ describe('snap to the neat floor', () => {
     expect(f.rows.find((r) => r.materialId === 'fx-base-grain').stock).toBe(0.01);
   });
 
+  // parts 2.5 (was 2 before the chess board: water-filled IFRA routing now puts
+  // Fixture Veil's excess on Fixture Bloom alone, so the 1%-stock Mote weighs
+  // less and one snap fits the batch at 2)
   it('an overfilling formula snaps the gap rows to 0.05 g crystals and then fits', () => {
-    const f = run('FIRE', 2);
+    const f = run('FIRE', 2.5);
     expect(f.snapped.map((s) => s.materialId).sort()).toEqual(['fx-base-grain', 'fx-base-salt']);
     for (const id of ['fx-base-grain', 'fx-base-salt']) {
       const r = f.rows.find((x) => x.materialId === id);
@@ -49,11 +52,13 @@ describe('snap to the neat floor', () => {
     expectWeighedSplitInBands(f);
   });
 
-  it('logs each snap after /CHAOS and before step / drop lines, naming the stock and the overfill', () => {
+  it('logs each snap after /CHAOS and its route lines, before step / drop lines, naming the stock and the overfill', () => {
     const f = run('EARTH', 2);
     expect(f.snapped).toHaveLength(1);
     const at = f.log.findIndex((l) => l.startsWith('SNAP'));
-    expect(f.log[at - 1]).toMatch(/^\/CHAOS/);
+    expect(f.log[3]).toMatch(/^\/CHAOS/);
+    for (const l of f.log.slice(4, at)) expect(l).toMatch(/^(SCAFFOLD|ROUTE) /);
+    for (const l of f.log.slice(at + 1)) expect(l).toMatch(/^(IFRA|DROP) /);
     const [s] = f.snapped;
     expect(f.log[at]).toBe(
       `SNAP Fixture ${s.materialId.slice(8)} → 0.05 g crystals · from its 1% stock it weighed ${s.fromGrams.toFixed(2)} g`
@@ -62,7 +67,7 @@ describe('snap to the neat floor', () => {
   });
 
   it('a snapped row is pinned: two gap rows in one layer both snap once (no ping-pong)', () => {
-    const f = run('FIRE', 2);
+    const f = run('FIRE', 2.5);
     expect(f.snapped).toHaveLength(2);
     expect(new Set(f.snapped.map((s) => s.materialId)).size).toBe(2);
   });

@@ -78,7 +78,7 @@ describe('ifraLimits', () => {
 });
 
 describe('applyIfraCaps across rows', () => {
-  it('scales every member onto the summed limit and hands the excess only to non-members of their layer', () => {
+  it('water-fills the summed limit: the heaviest member gives to the lightest row of its layer, until the total holds', () => {
     const rows = joinAccord(FX_SOUR_ACCORD, FX_SOUR_KIT);
     const batchG = 7;
     // sour 0.05 g (0.714%), peel 0.30 g, petal 0.30 g: total over 0.6%
@@ -91,14 +91,13 @@ describe('applyIfraCaps across rows', () => {
     const total = (g) => (g[at('fx-top-sour')] + 0.06 * g[at('fx-top-peel')] + 0.04 * g[at('fx-heart-petal')]) / batchG * 100;
     expect(total(neat)).toBeGreaterThan(0.6);
     expect(total(out)).toBeCloseTo(0.6, 9);
-    // one factor for every member
-    const f = out[at('fx-top-sour')] / neat[at('fx-top-sour')];
-    expect(out[at('fx-top-peel')] / neat[at('fx-top-peel')]).toBeCloseTo(f, 12);
-    expect(out[at('fx-heart-petal')] / neat[at('fx-heart-petal')]).toBeCloseTo(f, 12);
-    // excess lands on the non-member of the same layer; other layers untouched
-    expect(out[at('fx-top-clear')]).toBeGreaterThan(neat[at('fx-top-clear')]);
-    expect(out[at('fx-heart-calm')]).toBeGreaterThan(neat[at('fx-heart-calm')]);
-    expect(out[at('fx-base-root')]).toBe(neat[at('fx-base-root')]);
+    // the donor is the heaviest member (sour, w = 1/0.6); the taker the lightest
+    // row of its layer (clear, not a member); every other row keeps its grams
+    expect(out[at('fx-top-sour')]).toBeLessThan(neat[at('fx-top-sour')]);
+    expect(out[at('fx-top-clear')] - neat[at('fx-top-clear')]).toBeCloseTo(neat[at('fx-top-sour')] - out[at('fx-top-sour')], 12);
+    for (const id of ['fx-top-peel', 'fx-heart-petal', 'fx-heart-calm', 'fx-base-root', 'fx-base-amber']) {
+      expect(out[at(id)]).toBe(neat[at(id)]);
+    }
     // grams are conserved per layer
     for (const layer of ['top', 'heart', 'base']) {
       const sum = (g) => rows.reduce((s, r, i) => s + (r.layer === layer ? g[i] : 0), 0);
@@ -106,10 +105,19 @@ describe('applyIfraCaps across rows', () => {
     }
   });
 
-  it('throws FormulaInfeasible naming the standard when a layer holds only its members', () => {
+  it('a lighter member of the standard takes the excess when its layer holds only members', () => {
     const accord = { rows: FX_SOUR_ACCORD.rows.filter((r) => r.materialId !== 'fx-top-clear') };
+    for (const [element, b] of CASES) {
+      const f = run(element, b, { accord });
+      expect(sourTotal(f)).toBeLessThanOrEqual(0.6 + 1e-9);
+    }
+    expect(run('FIRE', 'small', { accord }).log).toContain('ROUTE IFRA Fixture Sour held → excess to Fixture Peel');
+  });
+
+  it('throws FormulaInfeasible naming the standard when no row of the layer can take the excess', () => {
+    const accord = { rows: FX_SOUR_ACCORD.rows.filter((r) => !['fx-top-clear', 'fx-top-peel'].includes(r.materialId)) };
     expect(() => run('FIRE', 'small', { accord })).toThrow(FormulaInfeasible);
-    expect(() => run('FIRE', 'small', { accord })).toThrow(/Fixture Sour: no top row outside the standard/);
+    expect(() => run('FIRE', 'small', { accord })).toThrow(/^IFRA Fixture Sour: no top row with headroom left to take fx-top-sour's excess$/);
   });
 });
 

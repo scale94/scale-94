@@ -392,11 +392,12 @@ describe('compileKernel · the fifth (scent-aether P3)', () => {
   });
 
   it('an infeasible accord still compiles and names it', async () => {
-    const { MATERIALS } = await import('../../scent/materials');
-    const noTop = { ...REAL_ACCORD, rows: REAL_ACCORD.rows.filter((r) => MATERIALS.find((m) => m.id === r.materialId).layer !== 'top') };
-    const a = await compileKernel(FULL_SPINE, FULL_PERIPHERY, ENGINE, { ...OPTS, accord: { ...ACCORD(), baseAccord: noTop } });
+    // a material the kit no longer holds (the engine scaffolds an empty top
+    // since the chess board, so a no-top accord now compiles)
+    const retired = { ...REAL_ACCORD, rows: [...REAL_ACCORD.rows, { materialId: 'retired_material', parts: 1 }] };
+    const a = await compileKernel(FULL_SPINE, FULL_PERIPHERY, ENGINE, { ...OPTS, accord: { ...ACCORD(), baseAccord: retired } });
     expect(a.formula.state).toBe('infeasible');
-    expect(a.source).toContain('// FORMULA INFEASIBLE AT 7.00 g — accord has no top row');
+    expect(a.source).toContain('// FORMULA INFEASIBLE AT 7.00 g — the kit no longer holds this accord — material not in kit: retired_material');
     expect(a.source).toContain('pub const SEALED_ACCORD: &[Row] = &[];');
   });
 

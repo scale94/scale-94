@@ -326,7 +326,7 @@ describe('Review Focus 4: invariants after modulation', () => {
 
 describe('per-source log', () => {
   it.each(ELEMENTS.flatMap((el) => [[el, null, null], [el, 1, 0.3], [el, -0.5, 0.05]]))(
-    '%s solTilt %s chaosReach %s: exactly one line per source, ELEMENT, /SOL, /LUNAR, /CHAOS, then step/drop lines',
+    '%s solTilt %s chaosReach %s: exactly one line per source, ELEMENT, /SOL, /LUNAR, /CHAOS, then route/step/drop lines',
     (element, solTilt, chaosReach) => {
       const f = run({ element, salt: RAMP_SALT, solTilt, chaosReach });
       const head = f.log.slice(0, 4);
@@ -339,7 +339,7 @@ describe('per-source log', () => {
       }
       const tail = f.log.slice(4);
       expect(tail.length).toBeGreaterThan(0); // the fixture always drops fx-base-dust
-      for (const l of tail) expect(/^(IFRA |DROP )/.test(l)).toBe(true);
+      for (const l of tail) expect(/^(ROUTE IFRA |IFRA |DROP )/.test(l)).toBe(true);
       expect(f.log.some((l) => l.startsWith('DROP Fixture Dust'))).toBe(true);
     },
   );

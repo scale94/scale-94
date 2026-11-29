@@ -57,9 +57,17 @@ describe('buildAccordFormula (P3 ruling 6)', () => {
     const b = buildAccordFormula({ baseAccord: REAL_ACCORD, salt: new Uint8Array(32) }, CTX, ENVELOPE_META);
     expect(a.batches.small.rows).not.toEqual(b.batches.small.rows);
   });
-  it('an accord the engine cannot satisfy → infeasible batches, no throw', () => {
+  it('an accord with no top row is scaffolded with the top carrier (chess board: no dead-ends)', () => {
     const noTop = { ...REAL_ACCORD, rows: REAL_ACCORD.rows.filter((r) => MATERIALS.find((m) => m.id === r.materialId).layer !== 'top') };
     const f = buildAccordFormula({ baseAccord: noTop, salt: SALT }, CTX, ENVELOPE_META);
+    expect(f.state).toBe('ok');
+    expect(f.batches.small.log.some((l) => l.startsWith('SCAFFOLD ') && l.endsWith('carries the top — the card held no top material'))).toBe(true);
+  });
+  it('an accord the engine cannot satisfy → infeasible batches, no throw', () => {
+    // no top row, and a kit without the top carrier, so nothing can scaffold it
+    const noTop = { ...REAL_ACCORD, rows: REAL_ACCORD.rows.filter((r) => MATERIALS.find((m) => m.id === r.materialId).layer !== 'top') };
+    const kit = MATERIALS.filter((m) => m.id !== 'bergamot_oil');
+    const f = buildAccordFormula({ baseAccord: noTop, salt: SALT }, CTX, ENVELOPE_META, kit);
     expect(f.state).toBe('infeasible');
     expect(f.batches.small).toEqual({ state: 'infeasible', reason: 'accord has no top row', batch: BATCHES.small });
     expect(f.batches.large.state).toBe('infeasible');
