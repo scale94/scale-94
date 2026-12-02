@@ -6,6 +6,7 @@ import { HUMANITY_TRAITS, TRAIT_PLANET_MAP } from '../data/humanityTraits';
 import { loadWasm } from '../../wasm/wasmSingleton';
 import { PLANET_COLORS_BY_NAME, parseAstroOutput, computeAspect } from './tfgAstroHelpers';
 import { colliderBus } from '../views/LatentCollider';
+import { mixHsl } from '../collider/hueMix.js';
 
 // Fresnel atmosphere shader — silver-mercury corona at the edge of the sphere
 const ATMOS_VERT = /* glsl */`
@@ -286,8 +287,8 @@ export default function TFGSphere() {
         expansionTargetRef.current = data.phase === 'accelerating' ? 1.28 : 1.0;
       }
       if (data.type === 'CHIMERA_SYNTHESIS') {
-        const hue = Math.round(((data.hueA ?? 280) + (data.hueB ?? 120)) / 2);
-        setBurstColor(`hsl(${hue}, 80%, 60%)`);
+        const mix = mixHsl(data.hueA ?? 280, data.hueB ?? 120);
+        setBurstColor(`hsl(${Math.round(mix.h)}, ${Math.round(80 * mix.s)}%, 60%)`);
         burstRef.current = { active: true, t: 0 };
         setChimeraData(data);
       }
@@ -707,8 +708,8 @@ export default function TFGSphere() {
       {/* Collider result overlay — shown when a collision has completed */}
       {chimeraData && (() => {
         const d   = chimeraData;
-        const hue = Math.round(((d.hueA ?? 280) + (d.hueB ?? 120)) / 2);
-        const col = `hsl(${hue}, 70%, 55%)`;
+        const mix = mixHsl(d.hueA ?? 280, d.hueB ?? 120);
+        const col = `hsl(${Math.round(mix.h)}, ${Math.round(70 * mix.s)}%, 55%)`;
         const fmt = (v) => (v != null ? (v * 100).toFixed(0) + '%' : '—');
         const deg = (v) => (v != null ? v.toFixed(1) + '°' : '—');
         return (

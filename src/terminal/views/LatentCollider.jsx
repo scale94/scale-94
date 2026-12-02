@@ -19,6 +19,7 @@ import { DOMAINS, ELEM_DOMAINS, PHIL_MATH_DOMAINS, LIFE_HUM_DOMAINS, COGN_SYNTH_
 import { buildPerfumeCard, buildTesseractProfile } from '../collider/perfumeCard.js';
 import { generateManifestMarkdown } from '../collider/manifest.js';
 import { DOMAIN_SPHERE_MAP } from '../collider/domainSphereMap.js';
+import { mixHsl } from '../collider/hueMix.js';
 import { geometryOf, collisionGeometryOf } from '../collider/geometry.js';
 import { sealAccordForSpine } from '../lib/sealAccordForSpine.js';
 import { aetherDeps } from '../lib/aetherRuntime.js';
@@ -2309,7 +2310,9 @@ function DimensionBar({ dim, type }) {
 
 // ── Perfume bottle SVG — shape keyed by node class ────────────────────────────
 function PerfumeBottleSVG({ nodeClass, hA, hB }) {
-  const mid = Math.round((hA + hB) / 2);
+  const mixed = mixHsl(hA, hB);
+  const mid = Math.round(mixed.h);
+  const msat = (v) => Math.round(v * mixed.s);
   const shadow = { filter: 'drop-shadow(0 0 6px rgba(255,215,0,0.15))' };
 
   if (nodeClass === 'DPA') {
@@ -2321,8 +2324,8 @@ function PerfumeBottleSVG({ nodeClass, hA, hB }) {
             <stop offset="100%" stopColor={`hsl(${hB},45%,10%)`} />
           </linearGradient>
         </defs>
-        <rect x="19" y="2"  width="16" height="7"  rx="3"   fill={`hsl(${mid},38%,36%)`} opacity="0.75" />
-        <rect x="23" y="9"  width="8"  height="6"  fill={`hsl(${mid},35%,24%)`} opacity="0.65" />
+        <rect x="19" y="2"  width="16" height="7"  rx="3"   fill={`hsl(${mid},${msat(38)}%,36%)`} opacity="0.75" />
+        <rect x="23" y="9"  width="8"  height="6"  fill={`hsl(${mid},${msat(35)}%,24%)`} opacity="0.65" />
         <ellipse cx="27" cy="19" rx="22" ry="2.5"  fill="rgba(255,215,0,0.28)" />
         <ellipse cx="27" cy="48" rx="22" ry="24"   fill="url(#ck-b)" opacity="0.9" />
         <ellipse cx="18" cy="40" rx="5"  ry="12"   fill="rgba(255,255,255,0.05)" />
@@ -2339,8 +2342,8 @@ function PerfumeBottleSVG({ nodeClass, hA, hB }) {
             <stop offset="100%" stopColor={`hsl(${hB},42%,10%)`} />
           </linearGradient>
         </defs>
-        <polygon points="16,2 32,2 35,11 13,11" fill={`hsl(${mid},38%,33%)`} opacity="0.78" />
-        <rect x="20" y="11" width="8" height="7"  fill={`hsl(${mid},35%,22%)`} opacity="0.65" />
+        <polygon points="16,2 32,2 35,11 13,11" fill={`hsl(${mid},${msat(38)}%,33%)`} opacity="0.78" />
+        <rect x="20" y="11" width="8" height="7"  fill={`hsl(${mid},${msat(35)}%,22%)`} opacity="0.65" />
         <line  x1="9"  y1="19" x2="39" y2="19"   stroke="rgba(255,215,0,0.35)" strokeWidth="1.5" />
         <polygon points="9,20 39,20 45,34 45,64 3,64 3,34" fill="url(#ck-c)" opacity="0.9" />
         <line  x1="20" y1="20" x2="16" y2="64"   stroke="rgba(255,255,255,0.04)" strokeWidth="0.8" />
@@ -2359,8 +2362,8 @@ function PerfumeBottleSVG({ nodeClass, hA, hB }) {
           <stop offset="100%" stopColor={`hsl(${hB},45%,12%)`} />
         </linearGradient>
       </defs>
-      <rect x="13" y="2"  width="16" height="9"  rx="2.5" fill={`hsl(${mid},38%,36%)`} opacity="0.75" />
-      <rect x="17" y="11" width="8"  height="9"  fill={`hsl(${mid},35%,25%)`} opacity="0.65" />
+      <rect x="13" y="2"  width="16" height="9"  rx="2.5" fill={`hsl(${mid},${msat(38)}%,36%)`} opacity="0.75" />
+      <rect x="17" y="11" width="8"  height="9"  fill={`hsl(${mid},${msat(35)}%,25%)`} opacity="0.65" />
       <rect x="10" y="20" width="22" height="2.5" rx="1"  fill="rgba(255,215,0,0.32)" />
       <rect x="10" y="22" width="22" height="56" rx="5"   fill="url(#ck-a)" opacity="0.9" />
       <rect x="13" y="27" width="5"  height="42" rx="2.5" fill="rgba(255,255,255,0.055)" />
@@ -2377,13 +2380,14 @@ function CrystallizeCard({ card }) {
     { key: 'base',  label: 'BASE NOTES',  glyph: 'ᛒ', notes: card.baseNotes,  color: '#B8860B', sub: 'low volatility',    pct: card.evap[2] },
   ];
 
-  const mid = Math.round((card.hueA + card.hueB) / 2);
+  const mixed = mixHsl(card.hueA, card.hueB);
+  const mid = Math.round(mixed.h);
 
   return (
     <div
       className="mt-4 rounded-xl overflow-hidden"
       style={{
-        border: `1px solid hsla(${mid},30%,28%,0.45)`,
+        border: `1px solid hsla(${mid},${Math.round(30 * mixed.s)}%,28%,0.45)`,
         background: 'linear-gradient(155deg,rgba(16,9,2,0.98) 0%,rgba(7,5,1,0.99) 100%)',
         opacity: 0,
         animation: 'sc-cardReveal 0.6s cubic-bezier(0.16,1,0.3,1) forwards',
@@ -2469,7 +2473,8 @@ function CrystallizeCard({ card }) {
 // Bouligand layer-index (L0/L5/L10) visualized via per-phase 36°-stack glyph.
 function DecayArcPanel({ beats, hueA, hueB }) {
   if (!beats || beats.length === 0) return null;
-  const hueMid = ((hueA + hueB) / 2) % 360;
+  const mixedArc = mixHsl(hueA, hueB);
+  const hueMid = mixedArc.h;
   return (
     <div className="mb-5 rounded-lg p-4" style={{ border: '1px solid rgba(255,215,0,0.1)', background: 'rgba(255,215,0,0.015)' }}>
       <div className="flex items-baseline justify-between gap-2 mb-3 flex-wrap">
@@ -2481,7 +2486,7 @@ function DecayArcPanel({ beats, hueA, hueB }) {
         </div>
       </div>
       <div className="relative h-1 mb-4">
-        <div className="absolute inset-0 rounded-full" style={{ background: `linear-gradient(90deg, hsla(${hueA},70%,55%,0.5), hsla(${hueMid},60%,50%,0.4), hsla(${hueB},50%,45%,0.3))` }} />
+        <div className="absolute inset-0 rounded-full" style={{ background: `linear-gradient(90deg, hsla(${hueA},70%,55%,0.5), hsla(${hueMid},${60 * mixedArc.s}%,50%,0.4), hsla(${hueB},50%,45%,0.3))` }} />
         {[0.0, 0.5, 1.0].map((p, i) => (
           <div key={i} className="absolute top-1/2 w-2 h-2 rounded-full" style={{ left: `calc(${p * 100}% - 4px)`, transform: 'translateY(-50%)', background: '#FFD700', boxShadow: '0 0 6px rgba(255,215,0,0.6)' }} />
         ))}
@@ -2599,7 +2604,8 @@ function TesseractCard({ card, fullCard = card, sovereignty = null, sovereignVie
     setManifestState('downloaded');
   };
 
-  const mid = Math.round((card.hueA + card.hueB) / 2);
+  const mixed = mixHsl(card.hueA, card.hueB);
+  const mid = Math.round(mixed.h);
   const { hash } = tesseract;
 
   const NOTE_LAYERS = [
@@ -2612,7 +2618,7 @@ function TesseractCard({ card, fullCard = card, sovereignty = null, sovereignVie
     <div
       className="mt-4 rounded-xl overflow-hidden"
       style={{
-        border: `1px solid hsla(${mid},30%,28%,0.45)`,
+        border: `1px solid hsla(${mid},${Math.round(30 * mixed.s)}%,28%,0.45)`,
         background: 'linear-gradient(155deg,rgba(16,9,2,0.98) 0%,rgba(4,2,0,0.99) 100%)',
         opacity: 0,
         animation: 'sc-cardReveal 0.6s cubic-bezier(0.16,1,0.3,1) forwards',

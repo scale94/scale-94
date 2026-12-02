@@ -53,3 +53,18 @@ export function mixColor01(hA, hB) {
   const B = srgbToOklab(hue01ToRgb(hB));
   return oklabToSrgb([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2]);
 }
+
+// For hsl() strings: the OKLab mix expressed as { h degrees, s 0..1 }. Callers
+// keep their own lightness and scale their own saturation by s, so an
+// opposite-hue pair goes muted instead of landing on an arbitrary hue (the
+// (hueA + hueB) / 2 average flipped 180 degrees across the 0/360 wrap).
+export function mixHsl(hDegA, hDegB) {
+  const wrap = (d) => ((d % 360) + 360) % 360;
+  const [r, g, b] = mixColor01(wrap(hDegA) / 360, wrap(hDegB) / 360);
+  const M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m;
+  if (d < 1e-9) return { h: 0, s: 0 };
+  const l = (M + m) / 2;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h6 = M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: wrap(h6 * 60), s: Math.min(1, Math.max(0, s)) };
+}

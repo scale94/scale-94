@@ -47,3 +47,29 @@ describe('spinOf: handedness from the mass asymmetry', () => {
     expect(spinOf(0.5, 0.5 + 1e-12)).toBe(0);
   });
 });
+
+import { mixHsl } from '../hueMix.js';
+
+describe('mixHsl: the shared hue/saturation for hsl() strings (degrees in, degrees out)', () => {
+  const hd = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  it('does not flip across the wrap: 350 and 10 mix near 0, not 180 (the old (a+b)/2 bug)', () => {
+    const m = mixHsl(350, 10);
+    expect(hd(m.h, 0)).toBeLessThan(12);
+    expect(m.s).toBeGreaterThan(0.9);
+  });
+  it('is symmetric, in range, and equal hues give that hue at full saturation', () => {
+    const a = mixHsl(40, 200), b = mixHsl(200, 40);
+    expect(hd(a.h, b.h)).toBeLessThan(1e-6);
+    expect(a.s).toBeCloseTo(b.s, 9);
+    expect(a.h).toBeGreaterThanOrEqual(0); expect(a.h).toBeLessThan(360);
+    expect(a.s).toBeGreaterThanOrEqual(0); expect(a.s).toBeLessThanOrEqual(1);
+    const e = mixHsl(120, 120);
+    expect(hd(e.h, 120)).toBeLessThan(1); expect(e.s).toBeCloseTo(1, 6);
+  });
+  it('opposite hues are less saturated than close ones, and continuous across the antipode', () => {
+    expect(mixHsl(0, 180).s).toBeLessThan(mixHsl(0, 60).s);
+    const a = mixHsl(0, 179), b = mixHsl(0, 181);
+    expect(hd(a.h, b.h)).toBeLessThan(8);
+    expect(Math.abs(a.s - b.s)).toBeLessThan(0.1);
+  });
+});

@@ -1,3 +1,4 @@
+import { mixHsl } from '../collider/hueMix.js';
 // chimeraGlyph.js — Pure procedural SVG sigil generator for Olfactory Collider accords.
 // Deterministic from accord SHA-256 hash + OCK dim values.
 //
@@ -37,7 +38,8 @@ export function buildChimeraGlyph({ accordHash, dims, hueA, hueB, viability, nod
   const cx = 120, cy = 120, R = 100;
   const safeHash = (accordHash || '0'.repeat(64)).toLowerCase();
   const hashRotation = parseInt(safeHash.slice(0, 4), 16) % 16;
-  const hueMid = ((hueA + hueB) / 2) % 360;
+  const mix = mixHsl(hueA, hueB);
+  const hueMid = mix.h;
   const visOpacity = Math.min(1, Math.max(0.3, viability / 10));
 
   // Inner geometry — 16 chords
@@ -68,13 +70,13 @@ export function buildChimeraGlyph({ accordHash, dims, hueA, hueB, viability, nod
   const starN = nodeClass === 'DPA' ? 4 : nodeClass === 'R2A' ? 5 : 3;
   const starRot = parseInt(safeHash.slice(4, 6), 16);
   const starPts = nPointStar(cx, cy, starN, 18, starRot);
-  const starColor = `hsla(${hueMid.toFixed(0)},60%,50%,${visOpacity.toFixed(2)})`;
+  const starColor = `hsla(${hueMid.toFixed(0)},${(60 * mix.s).toFixed(0)}%,50%,${visOpacity.toFixed(2)})`;
 
   // Outer ring (dashed pattern from hash bytes 6..14)
   const dashBytes = [];
   for (let i = 6; i < 14; i += 2) dashBytes.push(parseInt(safeHash.slice(i, i + 2), 16) % 24 + 2);
   const dashArray = dashBytes.join(' ');
-  const ringColor = `hsla(${hueMid.toFixed(0)},30%,50%,0.4)`;
+  const ringColor = `hsla(${hueMid.toFixed(0)},${(30 * mix.s).toFixed(0)}%,50%,0.4)`;
 
   // Hash stamp (last 8 hex chars, uppercase)
   const stamp = safeHash.slice(-8).toUpperCase();
@@ -83,7 +85,7 @@ export function buildChimeraGlyph({ accordHash, dims, hueA, hueB, viability, nod
     `<defs>${grads.join('')}</defs>` +
     `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${ringColor}" stroke-width="0.8" stroke-dasharray="${dashArray}"/>` +
     `${chords.join('')}` +
-    `<polygon points="${starPts}" fill="${starColor}" stroke="hsl(${hueMid.toFixed(0)},70%,60%)" stroke-width="0.5"/>` +
+    `<polygon points="${starPts}" fill="${starColor}" stroke="hsl(${hueMid.toFixed(0)},${(70 * mix.s).toFixed(0)}%,60%)" stroke-width="0.5"/>` +
     `<text x="${cx}" y="230" font-family="Courier New, monospace" font-size="7" fill="rgba(255,215,0,0.4)" text-anchor="middle" letter-spacing="2">${stamp}</text>` +
     `</svg>`;
 }
