@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ALL_DOMAINS } from '../domains.js';
+import { ALL_DOMAINS, domainHue } from '../domains.js';
+import { PERFUME_SEED_HUE } from '../perfumeSeedHue.js';
 import { DOMAIN_SPHERE_MAP } from '../domainSphereMap.js';
 import { NODES } from '../../data/nodeFeatures.js';
 
@@ -40,8 +41,9 @@ describe('collider grid', () => {
     names.forEach((n, i) => expect(ALL_DOMAINS[i].name).toBe(n));
   });
 
-  it('hues are unchanged', () => {
-    expect(ALL_DOMAINS.map(d => d.hue)).toEqual(HUES);
+  it('hues come from the hue wheel; the old table survives only as the frozen perfume seeds', () => {
+    expect(ALL_DOMAINS.map(d => d.hue)).toEqual(ALL_DOMAINS.map(d => domainHue(d.id)));
+    expect([...PERFUME_SEED_HUE]).toEqual(HUES);
   });
 
   it('the four fish-scale anchors are present', () => {

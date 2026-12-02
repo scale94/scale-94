@@ -1,111 +1,131 @@
+import { DOMAIN_HUES_RAW } from './domainHues.generated.js';
+
+// ── Hue wheel ────────────────────────────────────────────────────────────────
+// A domain's colour is not hand-picked: it is the angle of its feature vector
+// in the principal plane of all 81 domains, frozen by scripts/gen-domain-hues.mjs
+// (collider/domainHueWheel.js documents the method). This is the ONE place the
+// wheel is rotated: change HUE_WHEEL_OFFSET_DEG to dial in every colour at once.
+export const HUE_WHEEL_OFFSET_DEG = 0;
+const wrap360 = (d) => ((d % 360) + 360) % 360;
+export const domainHue = (id, offsetDeg = HUE_WHEEL_OFFSET_DEG) => wrap360(DOMAIN_HUES_RAW[id] + offsetDeg);
+const withHue = (list) => list.map((d) => ({ ...d, hue: domainHue(d.id) }));
+
 // ── Domain library (mirrors the 16 domains in latent_collider.rs) ────────────
-export const DOMAINS = [
-  { id: 0,  name: 'Post-Quantum Cryptography',   short: 'PQC',       hue: 280 },
-  { id: 1,  name: 'Benthic Biocenosis',           short: 'BENTH',     hue: 190 },
-  { id: 2,  name: 'Bouligand Helicoidal Armor',   short: 'BOULG',     hue: 30  },
-  { id: 3,  name: 'Feigenbaum Universality',       short: 'FEIGEN',    hue: 0   },
-  { id: 4,  name: 'Mycelial Network Topology',     short: 'MYCEL',     hue: 120 },
-  { id: 5,  name: 'Transformer Attention Heads',   short: 'ATTN',      hue: 220 },
-  { id: 6,  name: 'Thermodynamic Free Energy',     short: 'THERMO',    hue: 45  },
-  { id: 7,  name: 'Surveillance Percolation',      short: 'PANOPT',    hue: 340 },
-  { id: 8,  name: 'Twisted Bilayer Graphene',      short: 'GRAPHN',    hue: 170 },
-  { id: 9,  name: 'Ostrom Commons Governance',     short: 'OSTROM',    hue: 90  },
-  { id: 10, name: 'Kuramoto Synchronization',      short: 'KURAM',     hue: 260 },
-  { id: 11, name: 'Baudrillard Simulacra',         short: 'BAUDRL',    hue: 310 },
-  { id: 12, name: 'Plasma Confinement Fusion',     short: 'PLASMA',    hue: 15  },
-  { id: 13, name: 'Semiotic Code Collapse',         short: 'SEMIO',     hue: 200 },
-  { id: 14, name: 'Evolutionary Game Theory',       short: 'EVOL',      hue: 140 },
-  { id: 15, name: 'Metabolic Rift Ecology',         short: 'RIFT',      hue: 80  },
+const RAW_DOMAINS = [
+  { id: 0,  name: 'Post-Quantum Cryptography',   short: 'PQC' },
+  { id: 1,  name: 'Benthic Biocenosis',           short: 'BENTH' },
+  { id: 2,  name: 'Bouligand Helicoidal Armor',   short: 'BOULG' },
+  { id: 3,  name: 'Feigenbaum Universality',       short: 'FEIGEN' },
+  { id: 4,  name: 'Mycelial Network Topology',     short: 'MYCEL' },
+  { id: 5,  name: 'Transformer Attention Heads',   short: 'ATTN' },
+  { id: 6,  name: 'Thermodynamic Free Energy',     short: 'THERMO' },
+  { id: 7,  name: 'Surveillance Percolation',      short: 'PANOPT' },
+  { id: 8,  name: 'Twisted Bilayer Graphene',      short: 'GRAPHN' },
+  { id: 9,  name: 'Ostrom Commons Governance',     short: 'OSTROM' },
+  { id: 10, name: 'Kuramoto Synchronization',      short: 'KURAM' },
+  { id: 11, name: 'Baudrillard Simulacra',         short: 'BAUDRL' },
+  { id: 12, name: 'Plasma Confinement Fusion',     short: 'PLASMA' },
+  { id: 13, name: 'Semiotic Code Collapse',         short: 'SEMIO' },
+  { id: 14, name: 'Evolutionary Game Theory',       short: 'EVOL' },
+  { id: 15, name: 'Metabolic Rift Ecology',         short: 'RIFT' },
 ];
 
 // ── Block II: Elemental Domains (v1.2.0) — 21st-century periodic table ───────
-export const ELEM_DOMAINS = [
-  { id: 16, name: 'Radon Infiltration Dynamics',      short: 'Rn',   hue: 55  },
-  { id: 17, name: 'Lithium Extraction Ecology',       short: 'Li',   hue: 150 },
-  { id: 18, name: 'Silicon Gate Logic',               short: 'Si',   hue: 210 },
-  { id: 19, name: 'Carbon Allotropic Collapse',       short: 'C',    hue: 0   },
-  { id: 20, name: 'Cobalt Supply Chain Conflict',     short: 'Co',   hue: 230 },
-  { id: 21, name: 'Phosphorus Depletion Crisis',      short: 'P',    hue: 100 },
-  { id: 22, name: 'Uranium Critical Mass',            short: 'U',    hue: 50  },
-  { id: 23, name: 'Gallium Arsenide Photonics',       short: 'GaAs', hue: 185 },
-  { id: 24, name: 'Neodymium Magnetic Monopoly',      short: 'Nd',   hue: 295 },
-  { id: 25, name: 'Helium-3 Scarcity Horizon',        short: 'He³',  hue: 60  },
-  { id: 26, name: 'Mercury Phase Boundary',           short: 'Hg',   hue: 330 },
-  { id: 27, name: 'Plutonium Proliferation Geometry',  short: 'Pu',   hue: 15  },
-  { id: 28, name: 'Copper Electrification Bottleneck', short: 'Cu',   hue: 25  },
-  { id: 29, name: 'Nitrogen Fixation Collapse',       short: 'N',    hue: 110 },
-  { id: 30, name: 'Tungsten Densification Regime',    short: 'W',    hue: 240 },
-  { id: 31, name: 'Iodine Thyroid Cascade',           short: 'I',    hue: 270 },
+const RAW_ELEM_DOMAINS = [
+  { id: 16, name: 'Radon Infiltration Dynamics',      short: 'Rn' },
+  { id: 17, name: 'Lithium Extraction Ecology',       short: 'Li' },
+  { id: 18, name: 'Silicon Gate Logic',               short: 'Si' },
+  { id: 19, name: 'Carbon Allotropic Collapse',       short: 'C' },
+  { id: 20, name: 'Cobalt Supply Chain Conflict',     short: 'Co' },
+  { id: 21, name: 'Phosphorus Depletion Crisis',      short: 'P' },
+  { id: 22, name: 'Uranium Critical Mass',            short: 'U' },
+  { id: 23, name: 'Gallium Arsenide Photonics',       short: 'GaAs' },
+  { id: 24, name: 'Neodymium Magnetic Monopoly',      short: 'Nd' },
+  { id: 25, name: 'Helium-3 Scarcity Horizon',        short: 'He³' },
+  { id: 26, name: 'Mercury Phase Boundary',           short: 'Hg' },
+  { id: 27, name: 'Plutonium Proliferation Geometry',  short: 'Pu' },
+  { id: 28, name: 'Copper Electrification Bottleneck', short: 'Cu' },
+  { id: 29, name: 'Nitrogen Fixation Collapse',       short: 'N' },
+  { id: 30, name: 'Tungsten Densification Regime',    short: 'W' },
+  { id: 31, name: 'Iodine Thyroid Cascade',           short: 'I' },
 ];
 
 // ── Block III: Philosophy & Mathematics (Scale 16.16) ────────────────────────
-export const PHIL_MATH_DOMAINS = [
-  { id: 32, name: 'Phenomenology of the Witness',  short: 'PHENOM',     hue: 275 },
-  { id: 33, name: 'Hegelian Dialectic Synthesis',     short: 'HEGEL',    hue: 285 },
-  { id: 34, name: 'Phenomenological Qualia Binding',  short: 'QUALIA',   hue: 300 },
-  { id: 35, name: 'Deleuze Rhizomatic Ontology',      short: 'RHZM',     hue: 265 },
-  { id: 36, name: 'Hyperbolic Horizon Geometry',         short: 'HYPERB',    hue: 180 },
-  { id: 37, name: 'Gödel Incompleteness Barrier',      short: 'GÖDEL',    hue: 195 },
-  { id: 38, name: 'Lattice Sieve Hardness',          short: 'LSIEVE',    hue: 175 },
-  { id: 39, name: 'Ergodic Ocean Mixing',           short: 'ERGOD',   hue: 5   },
+const RAW_PHIL_MATH_DOMAINS = [
+  { id: 32, name: 'Phenomenology of the Witness',  short: 'PHENOM' },
+  { id: 33, name: 'Hegelian Dialectic Synthesis',     short: 'HEGEL' },
+  { id: 34, name: 'Phenomenological Qualia Binding',  short: 'QUALIA' },
+  { id: 35, name: 'Deleuze Rhizomatic Ontology',      short: 'RHZM' },
+  { id: 36, name: 'Hyperbolic Horizon Geometry',         short: 'HYPERB' },
+  { id: 37, name: 'Gödel Incompleteness Barrier',      short: 'GÖDEL' },
+  { id: 38, name: 'Lattice Sieve Hardness',          short: 'LSIEVE' },
+  { id: 39, name: 'Ergodic Ocean Mixing',           short: 'ERGOD' },
 ];
 
 // ── Block IV: Chemistry, Biology & Humanities ────────────────────────────────
-export const LIFE_HUM_DOMAINS = [
-  { id: 40, name: 'Molecular Chirality Recognition',   short: 'CHIRAL',   hue: 35  },
-  { id: 41, name: 'Terpene Scaffold Architecture',      short: 'TERPN',    hue: 125 },
-  { id: 42, name: 'Olfactory Receptor Binding',         short: 'OR',       hue: 160 },
-  { id: 43, name: 'Volatility Ladder',        short: 'VOLAT',   hue: 145 },
-  { id: 44, name: 'Photochemical Rest Drift',       short: 'PHOTO',    hue: 115 },
-  { id: 45, name: 'Olfactory Bulb Combinatorics',       short: 'BULB',     hue: 155 },
-  { id: 46, name: 'Braudel Longue Durée',               short: 'DURÉE',    hue: 335 },
-  { id: 47, name: 'Fragrance Cultural History',          short: 'PARFUM',   hue: 320 },
+const RAW_LIFE_HUM_DOMAINS = [
+  { id: 40, name: 'Molecular Chirality Recognition',   short: 'CHIRAL' },
+  { id: 41, name: 'Terpene Scaffold Architecture',      short: 'TERPN' },
+  { id: 42, name: 'Olfactory Receptor Binding',         short: 'OR' },
+  { id: 43, name: 'Volatility Ladder',        short: 'VOLAT' },
+  { id: 44, name: 'Photochemical Rest Drift',       short: 'PHOTO' },
+  { id: 45, name: 'Olfactory Bulb Combinatorics',       short: 'BULB' },
+  { id: 46, name: 'Braudel Longue Durée',               short: 'DURÉE' },
+  { id: 47, name: 'Fragrance Cultural History',          short: 'PARFUM' },
 ];
 
 // ── Block V: Cognitive, Aesthetic & Synthetic Integration ────────────────────
-export const COGN_SYNTH_DOMAINS = [
-  { id: 48, name: 'Predictive Coding Architecture',    short: 'PRED',     hue: 290 },
-  { id: 49, name: 'Piriform Cortex Encoding',           short: 'PIRFM',    hue: 305 },
-  { id: 50, name: 'Proustian Memory Cascade',            short: 'PROUST',   hue: 315 },
-  { id: 51, name: 'Kantian Sublime Aesthetics',          short: 'SUBLM',    hue: 270 },
-  { id: 52, name: 'Fragrance Accord Theory',              short: 'ACCRD',    hue: 40  },
-  { id: 53, name: 'Negative Space Composition',             short: 'NEGSP',    hue: 50  },
-  { id: 54, name: 'Drydown Arc',              short: 'DRYDN',      hue: 200 },
-  { id: 55, name: 'Autopoietic Self-Organization',        short: 'AUTO',     hue: 75  },
-  { id: 56, name: 'Chimera Forge Synthesis',               short: 'FORGE',    hue: 350 },
-  { id: 57, name: 'Fragrance Intelligence',            short: 'JNSQ',    hue: 10  },
+const RAW_COGN_SYNTH_DOMAINS = [
+  { id: 48, name: 'Predictive Coding Architecture',    short: 'PRED' },
+  { id: 49, name: 'Piriform Cortex Encoding',           short: 'PIRFM' },
+  { id: 50, name: 'Proustian Memory Cascade',            short: 'PROUST' },
+  { id: 51, name: 'Kantian Sublime Aesthetics',          short: 'SUBLM' },
+  { id: 52, name: 'Fragrance Accord Theory',              short: 'ACCRD' },
+  { id: 53, name: 'Negative Space Composition',             short: 'NEGSP' },
+  { id: 54, name: 'Drydown Arc',              short: 'DRYDN' },
+  { id: 55, name: 'Autopoietic Self-Organization',        short: 'AUTO' },
+  { id: 56, name: 'Chimera Forge Synthesis',               short: 'FORGE' },
+  { id: 57, name: 'Fragrance Intelligence',            short: 'JNSQ' },
 ];
 
 // ── Block VI: Fish Scale Doctrine ─────────────────────────────────────────────
-export const FSK_DOMAINS = [
-  { id: 58, name: 'Pirarucu Biological Armor',      short: 'PIRAR',    hue: 0   },
-  { id: 59, name: 'Bouligand Helicoidal Defense',      short: 'BOULG²',   hue: 30  },
-  { id: 60, name: 'Narcos · Plata o Plomo',           short: 'NARCOS',   hue: 340 },
-  { id: 61, name: 'Fermion-Boson Shell Theory',         short: 'SHELL',    hue: 45  },
-  { id: 62, name: 'Scalar Sovereignty Invariance',      short: 'SCLR',     hue: 55  },
-  { id: 63, name: 'Eco Aesthetics Dialectic',            short: 'ECO·A',    hue: 310 },
-  { id: 64, name: 'Eco Semiotics Axiom of Lie',          short: 'ECO·S',    hue: 200 },
-  { id: 65, name: 'Sokushinbutsu Entropic Stasis',        short: 'SOKU',     hue: 270 },
-  { id: 66, name: 'Tyler Monarch Fight Club',             short: 'TYLER',    hue: 350 },
-  { id: 67, name: 'Levamisole Cut Exploit',               short: 'LEVAM',    hue: 170 },
-  { id: 68, name: 'Purity-Corruption Paradox',             short: 'PURITY',   hue: 15  },
-  { id: 69, name: '1995 Rave Legacy Substrate',            short: 'RAVE',     hue: 280 },
+const RAW_FSK_DOMAINS = [
+  { id: 58, name: 'Pirarucu Biological Armor',      short: 'PIRAR' },
+  { id: 59, name: 'Bouligand Helicoidal Defense',      short: 'BOULG²' },
+  { id: 60, name: 'Narcos · Plata o Plomo',           short: 'NARCOS' },
+  { id: 61, name: 'Fermion-Boson Shell Theory',         short: 'SHELL' },
+  { id: 62, name: 'Scalar Sovereignty Invariance',      short: 'SCLR' },
+  { id: 63, name: 'Eco Aesthetics Dialectic',            short: 'ECO·A' },
+  { id: 64, name: 'Eco Semiotics Axiom of Lie',          short: 'ECO·S' },
+  { id: 65, name: 'Sokushinbutsu Entropic Stasis',        short: 'SOKU' },
+  { id: 66, name: 'Tyler Monarch Fight Club',             short: 'TYLER' },
+  { id: 67, name: 'Levamisole Cut Exploit',               short: 'LEVAM' },
+  { id: 68, name: 'Purity-Corruption Paradox',             short: 'PURITY' },
+  { id: 69, name: '1995 Rave Legacy Substrate',            short: 'RAVE' },
 ];
 
 // ── Block VII: Planet System ──────────────────────────────────────────────────
-export const PLANET_DOMAINS = [
-  { id: 70, name: 'Sol Chromosphere Sovereignty',     short: '☉', hue: 45  },
-  { id: 71, name: 'Mercury Messenger Precession',     short: '☿', hue: 210 },
-  { id: 72, name: 'Venus Greenhouse Seduction',       short: '♀', hue: 30  },
-  { id: 73, name: 'Terra Biosphere Accord',           short: '⊕', hue: 120 },
-  { id: 74, name: 'Luna Tidal Synchrony',             short: '☽', hue: 220 },
-  { id: 75, name: 'Mars Iron War Geology',            short: '♂', hue: 0   },
-  { id: 76, name: 'Jupiter Storm Kingship',           short: '♃', hue: 25  },
-  { id: 77, name: 'Saturn Ring Time Compression',     short: '♄', hue: 40  },
-  { id: 78, name: 'Uranus Obliquity Doctrine',        short: '⛢', hue: 180 },
-  { id: 79, name: 'Neptune Deep Current Sovereignty', short: '♆', hue: 225 },
-  { id: 80, name: 'Pluto Underworld Threshold',       short: '♇', hue: 270 },
+const RAW_PLANET_DOMAINS = [
+  { id: 70, name: 'Sol Chromosphere Sovereignty',     short: '☉' },
+  { id: 71, name: 'Mercury Messenger Precession',     short: '☿' },
+  { id: 72, name: 'Venus Greenhouse Seduction',       short: '♀' },
+  { id: 73, name: 'Terra Biosphere Accord',           short: '⊕' },
+  { id: 74, name: 'Luna Tidal Synchrony',             short: '☽' },
+  { id: 75, name: 'Mars Iron War Geology',            short: '♂' },
+  { id: 76, name: 'Jupiter Storm Kingship',           short: '♃' },
+  { id: 77, name: 'Saturn Ring Time Compression',     short: '♄' },
+  { id: 78, name: 'Uranus Obliquity Doctrine',        short: '⛢' },
+  { id: 79, name: 'Neptune Deep Current Sovereignty', short: '♆' },
+  { id: 80, name: 'Pluto Underworld Threshold',       short: '♇' },
 ];
+
+export const DOMAINS = withHue(RAW_DOMAINS);
+export const ELEM_DOMAINS = withHue(RAW_ELEM_DOMAINS);
+export const PHIL_MATH_DOMAINS = withHue(RAW_PHIL_MATH_DOMAINS);
+export const LIFE_HUM_DOMAINS = withHue(RAW_LIFE_HUM_DOMAINS);
+export const COGN_SYNTH_DOMAINS = withHue(RAW_COGN_SYNTH_DOMAINS);
+export const FSK_DOMAINS = withHue(RAW_FSK_DOMAINS);
+export const PLANET_DOMAINS = withHue(RAW_PLANET_DOMAINS);
 
 // Unified lookup by id — keeps DOMAINS array untouched for animation code
 export const ALL_DOMAINS = [...DOMAINS, ...ELEM_DOMAINS, ...PHIL_MATH_DOMAINS, ...LIFE_HUM_DOMAINS, ...COGN_SYNTH_DOMAINS, ...FSK_DOMAINS, ...PLANET_DOMAINS];

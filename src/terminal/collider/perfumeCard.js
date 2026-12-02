@@ -1,4 +1,5 @@
 import { domainById, PLANET_DOMAINS } from './domains.js';
+import { PERFUME_SEED_HUE } from './perfumeSeedHue.js';
 
 const isPlanet = (d) => PLANET_DOMAINS.includes(d);
 // What a card name may not hold. Block VII's short labels are glyphs, not \w.
@@ -68,8 +69,10 @@ export function buildPerfumeCard(domA, domB, result) {
   const dB  = domainById(domB);
   const acc = result.accord;
   const dom = acc?.dominant?.id || 'floral';
-  const hA  = dA.hue;
-  const hB  = dB.hue;
+  // Scent identity is seeded from the frozen perfume seeds, NOT the display
+  // hue: the hue wheel can be recoloured without changing what a pair smells of.
+  const hA  = PERFUME_SEED_HUE[domA] ?? dA.hue;
+  const hB  = PERFUME_SEED_HUE[domB] ?? dB.hue;
 
   const avg = (hA + hB) / 2;
   const sec =
@@ -115,7 +118,8 @@ export function buildPerfumeCard(domA, domB, result) {
     id: `${domA}-${domB}-${Math.round(hA + hB)}`,
     topNotes, heartNotes, baseNotes,
     dom, sec,
-    hueA: hA, hueB: hB,
+    hueA: dA.hue, hueB: dB.hue,   // display colours (the hue wheel)
+    seedA: hA, seedB: hB,          // scent seeds (frozen), see perfumeSeedHue.js
     nodeClass: acc?.nodeClass?.id        || 'RTA',
     polLabel:  acc?.polarityClass?.label || '',
     evap:      acc?.evapCurve            || [0.33, 0.33, 0.34],
@@ -128,7 +132,9 @@ export function buildPerfumeCard(domA, domB, result) {
 export async function generateAccordHash(card, accord, domA, domB) {
   const canonical = JSON.stringify({
     d: [domA, domB],
-    h: [card.hueA, card.hueB],
+    // Seeds, not display hues, so recolouring never moves a sealed identity.
+    // A card stored before seeds existed has only hueA/hueB, which then WERE the seeds.
+    h: [card.seedA ?? card.hueA, card.seedB ?? card.hueB],
     n: [...card.topNotes, ...card.heartNotes, ...card.baseNotes],
     s: +(accord?.sillage ?? 0).toFixed(6),
     f: +(accord?.fixation ?? 0).toFixed(6),
