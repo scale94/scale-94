@@ -14,7 +14,7 @@
 //   HTML / navigation              → network-first, SPA fallback to '/'
 // Cache Storage ignores Cache-Control, so store() refuses no-store and private.
 
-const CACHE_VERSION = 'scale94-v8'; // bumped: purges the API responses v7 cached
+const CACHE_VERSION = 'scale94-v9'; // bumped: purges the stale dev-served /src/wasm/scale94_kernels.js v8 cached
 
 // Content-addressed patterns — safe to cache forever.
 const IMMUTABLE_PATTERN = /\/assets\/[^/?]+\.(js|css)(\?.*)?$/;
@@ -69,6 +69,11 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/api/')) return;
 
   const p = url.pathname;
+
+  // Vite dev-server module paths are never content-addressed. WASM_PATTERN is
+  // unanchored and would otherwise match /src/wasm/scale94_kernels.js and
+  // freeze it, leaving a stale glue file paired with a rebuilt .wasm.
+  if (p.startsWith('/src/') || p.startsWith('/@') || p.startsWith('/node_modules/')) return;
 
   // Immutable content-addressed assets — cache forever, no revalidation needed.
   if (IMMUTABLE_PATTERN.test(p) || WASM_PATTERN.test(p) || KERNEL_CAS_PATTERN.test(p)) {
