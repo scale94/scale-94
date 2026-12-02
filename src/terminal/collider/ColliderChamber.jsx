@@ -21,8 +21,8 @@ import { buildProgram } from '../gl/glHost';
 import { buildParticleSeeds, PARTICLE_COUNT } from './particleSeeds';
 import {
   PHASE_ID, MODES, GEOMETRY,
-  createTiming, timingInto, modeFrequency, ringThreeWeight, mixHue01, snapMsFor,
-  orthogonality, regimeEnvelope,
+  createTiming, timingInto, modeFrequency, ringThreeWeight, snapMsFor,
+  orthogonality, regimeEnvelope, spinOf,
 } from './colliderPhases.js';
 import { FIELD_VS, FIELD_FS, FIELD_UNIFORMS } from './fieldShader.js';
 import { STREAK_VS, STREAK_UNIFORMS } from './streakShader.js';
@@ -32,6 +32,7 @@ import { COMPOSITE_VS, COMPOSITE_FS, COMPOSITE_UNIFORMS } from './compositeShade
 import { buildCageInstances, cageRestFlat, CAGE_INSTANCE_COUNT } from './cageTopology.js';
 import { createAccumTarget, resizeAccumTarget, deleteAccumTarget } from './accumTarget.js';
 import { DEFAULT_MASS } from './domainMass.js';
+import { mixColor01 } from './hueMix.js';
 
 const CHAMBER_H = 220;
 // GEOMETRY.LOCUS_PX_PER_MASS (spec 2026-09-24) is tuned in CSS px against the
@@ -63,7 +64,7 @@ function createChamberCtx() {
   return {
     props: { phase: 'idle', selA: false, selB: false, phaseStartedAt: null },
     derived: {
-      h01a: 0, h01b: 0, hMix: 0,
+      h01a: 0, h01b: 0, mix: new Float32Array(3),
       massA: DEFAULT_MASS, massB: DEFAULT_MASS, mBar: DEFAULT_MASS,
       locusX: 0, spin: 1, modeF: new Float32Array(4), ring3W: 0,
       ortho: 0, env: regimeEnvelope(0),
@@ -121,7 +122,8 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
   gl.uniform1f(U.uPhase, phaseId);
   gl.uniform1f(U.uPhaseT, phaseT);
   gl.uniform1f(U.uTime, timeS);
-  gl.uniform3f(U.uHue, D.h01a, D.h01b, D.hMix);
+  gl.uniform2f(U.uHue, D.h01a, D.h01b);
+  gl.uniform3f(U.uMix, D.mix[0], D.mix[1], D.mix[2]);
   gl.uniform2f(U.uSel, p.selA ? 1 : 0, p.selB ? 1 : 0);
   gl.uniform2f(U.uLocus, D.locusX, 0);
   gl.uniform2f(U.uShock, T.shockR, T.shockA * D.env.shockGain);
@@ -166,7 +168,8 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
     gl.uniform1f(C.U.uModeGain, D.env.modeGain);
     gl.uniform2f(C.U.uBreak, D.env.breakFromS, D.env.breakSpanS);
     gl.uniform1f(C.U.uSpin, D.spin);
-    gl.uniform3f(C.U.uHue3, D.h01a, D.h01b, D.hMix);
+    gl.uniform2f(C.U.uHue2, D.h01a, D.h01b);
+    gl.uniform3f(C.U.uMix, D.mix[0], D.mix[1], D.mix[2]);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, CAGE_INSTANCE_COUNT);
   }
 
@@ -315,13 +318,13 @@ export default function ColliderChamber({
     const D = ctx.derived;
     D.h01a = hue01(hueA);
     D.h01b = hue01(hueB);
-    D.hMix = mixHue01(D.h01a, D.h01b);
+    D.mix.set(mixColor01(D.h01a, D.h01b));
     D.massA = massOr(massA);
     D.massB = massOr(massB);
     D.mBar = 0.5 * (D.massA + D.massB);
     const locusScale = Math.min(1, ctx.size.w / LOCUS_REF_W);
     D.locusX = GEOMETRY.LOCUS_PX_PER_MASS * locusScale * (D.massA - D.massB); // lands toward the lighter beam
-    D.spin = D.massA - D.massB < 0 ? -1 : 1;
+    D.spin = spinOf(D.massA, D.massB);
     for (let k = 0; k < 4; k++) D.modeF[k] = modeFrequency(MODES[k].f0, D.mBar);
     // cos θ arrives with the metrics at impact; before that the chamber is the
     // shipped look (ortho 0). The board reads the same sealed number.

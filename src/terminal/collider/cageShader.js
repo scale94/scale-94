@@ -9,7 +9,7 @@ import { RIBBON_VS_CHUNK } from './ribbonShader.js';
 import { CAGE_VERTEX_COUNT } from './cageTopology.js';
 
 export const CAGE_UNIFORMS = [
-  'uRes', 'uPx', 'uLocus', 'uCageT', 'uCageA', 'uSquash', 'uModeF', 'uModeGain', 'uBreak', 'uSpin', 'uHue3', 'uRest',
+  'uRes', 'uPx', 'uLocus', 'uCageT', 'uCageA', 'uSquash', 'uModeF', 'uModeGain', 'uBreak', 'uSpin', 'uHue2', 'uMix', 'uRest',
 ];
 
 export const CAGE_VS = `#version 300 es
@@ -25,7 +25,8 @@ uniform vec4  uModeF;   // mode frequencies (Hz), mass-pitched in JS
 uniform float uModeGain; // ringdown amplitude scale from the regime (1 = shipped)
 uniform vec2  uBreak;   // bond failure window: start, span (s), from the regime
 uniform float uSpin;    // +1 / -1 handedness from the mass asymmetry
-uniform vec3  uHue3;    // hueA, hueB, hue-space blend
+uniform vec2  uHue2;    // hueA, hueB
+uniform vec3  uMix;     // the pair's shared colour (OKLab mix, hueMix.js)
 uniform vec3  uRest[${CAGE_VERTEX_COUNT}];
 ${RIBBON_VS_CHUNK}
 ${GLSL_HUE2RGB}
@@ -123,7 +124,7 @@ void main() {
   vec3 B = isVertex ? A : vertexScreen(j, t);
   bool leftI = uRest[i].x < 0.0;
   bool leftJ = uRest[j].x < 0.0;
-  vec3 col = leftI == leftJ ? hue2rgb(leftI ? uHue3.x : uHue3.y) : hue2rgb(uHue3.z);
+  vec3 col = leftI == leftJ ? hue2rgb(leftI ? uHue2.x : uHue2.y) : uMix;
   float depth = 0.5 * (A.z + B.z);
   float depthA = mix(0.35, 1.0, depth);
   float wScale = mix(0.7, 1.2, depth);

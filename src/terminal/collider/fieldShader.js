@@ -13,7 +13,7 @@ import { GEOMETRY, GAINS } from './colliderPhases.js';
 import { glslFloat as f, glslFloatArray, GLSL_HUE2RGB } from './glsl.js';
 
 export const FIELD_UNIFORMS = [
-  'uRes', 'uPx', 'uPhase', 'uPhaseT', 'uTime', 'uHue', 'uSel', 'uLocus',
+  'uRes', 'uPx', 'uPhase', 'uPhaseT', 'uTime', 'uHue', 'uMix', 'uSel', 'uLocus',
   'uShock', 'uGlint', 'uRingR', 'uRingA', 'uRingP', 'uDirect',
 ];
 
@@ -37,7 +37,8 @@ uniform float uPx;
 uniform float uPhase;
 uniform float uPhaseT;
 uniform float uTime;    // seconds on the loop's clock; never resets with the phase
-uniform vec3  uHue;     // hueA, hueB, hue-space blend -- each in [0,1)
+uniform vec2  uHue;     // hueA, hueB, each in [0,1)
+uniform vec3  uMix;     // the pair's shared colour (OKLab mix, hueMix.js)
 uniform vec2  uSel;
 uniform vec2  uLocus;   // impact offset from centre, CSS px
 uniform vec2  uShock;   // radius fraction, amplitude
@@ -95,7 +96,7 @@ void main() {
   float zoneR = mix(40.0, 60.0 + 10.0 * sin(uTime * 6.0), step(3.0, uPhase));
   float glow  = exp(-r / max(zoneR, 1.0));
   float pulse = 0.06 + 0.04 * sin(uTime * 1.8);
-  col += hue2rgb(mix(uHue.x, uHue.y, 0.5)) * glow * pulse;
+  col += uMix * glow * pulse;
 
   // crosshair
   float chx = (1.0 - smoothstep(0.0, 0.8, abs(d.y))) * (1.0 - smoothstep(18.0, 20.0, abs(d.x)));
@@ -120,16 +121,16 @@ void main() {
       float Rn = R - FRINGE_PX * sqrt(float(n));
       if (Rn > 0.0) lit += (0.5 / float(n)) * lobe((rho - Rn) / fw);
     }
-    col += mix(vec3(1.0), hue2rgb(uHue.z), 0.35) * lit * uShock.y * G_SHOCK;
+    col += mix(vec3(1.0), uMix, 0.35) * lit * uShock.y * G_SHOCK;
   }
 
   // core glint (<= 40ms)
-  col += mix(vec3(1.0), hue2rgb(uHue.z), 0.25)
+  col += mix(vec3(1.0), uMix, 0.25)
        * exp(-dot(q, q) / (2.0 * GLINT_SIGMA * GLINT_SIGMA)) * uGlint * G_GLINT;
 
   // Schlieren fronts: rounded hexagon relaxing to an ellipse; bright outer
   // lobe with per-channel dispersion, shadow inner lobe into coverage.
-  vec3 tint = mix(vec3(1.0), hue2rgb(uHue.z), 0.5);
+  vec3 tint = mix(vec3(1.0), uMix, 0.5);
   vec2 e = vec2(q.x, q.y * RING_ASPECT);
   // fwidth() below needs uniform control flow (GLSL ES 3.00 gives no
   // defined derivatives otherwise; SwiftShader returns 0 and every lobe

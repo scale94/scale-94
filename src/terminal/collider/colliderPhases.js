@@ -97,6 +97,15 @@ export function modeFrequency(f0, meanMass) {
   return f0 / Math.sqrt(1 + MASS_PITCH * massOrHalf(meanMass));
 }
 
+// Handedness of the cage's tumble, from the mass asymmetry. A pair with equal
+// masses (two domains on the same sphere node, cos = 1) has no handedness: the
+// cage docks and holds still instead of turning one way by default.
+export function spinOf(massA, massB) {
+  const d = massA - massB;
+  if (!(Math.abs(d) > 1e-9)) return 0;
+  return d < 0 ? -1 : 1;
+}
+
 export function ringThreeWeight(meanMass) {
   return smooth(0.3, 0.7, massOrHalf(meanMass));
 }
