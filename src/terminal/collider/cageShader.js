@@ -9,7 +9,7 @@ import { RIBBON_VS_CHUNK } from './ribbonShader.js';
 import { CAGE_VERTEX_COUNT } from './cageTopology.js';
 
 export const CAGE_UNIFORMS = [
-  'uRes', 'uPx', 'uLocus', 'uCageT', 'uCageA', 'uSquash', 'uModeF', 'uSpin', 'uHue3', 'uRest',
+  'uRes', 'uPx', 'uLocus', 'uCageT', 'uCageA', 'uSquash', 'uModeF', 'uModeGain', 'uBreak', 'uSpin', 'uHue3', 'uRest',
 ];
 
 export const CAGE_VS = `#version 300 es
@@ -22,6 +22,8 @@ uniform float uCageT;   // seconds since impact, < 0 = cage inactive
 uniform float uCageA;   // vertex fade envelope
 uniform float uSquash;  // x-axis pressure squash
 uniform vec4  uModeF;   // mode frequencies (Hz), mass-pitched in JS
+uniform float uModeGain; // ringdown amplitude scale from the regime (1 = shipped)
+uniform vec2  uBreak;   // bond failure window: start, span (s), from the regime
 uniform float uSpin;    // +1 / -1 handedness from the mass asymmetry
 uniform vec3  uHue3;    // hueA, hueB, hue-space blend
 uniform vec3  uRest[${CAGE_VERTEX_COUNT}];
@@ -34,8 +36,6 @@ const float ARRIVE_A   = ${f(TIMELINE.ARRIVE_FROM_MS / 1000)};
 const float ARRIVE_B   = ${f(TIMELINE.ARRIVE_TO_MS / 1000)};
 const float TRANSIT_IN = ${f(TIMELINE.VERTEX_TRANSIT_IN_MS / 1000)};
 const float TRANSIT_A  = ${f(GAINS.VERTEX_TRANSIT)};
-const float BREAK_S    = ${f(TIMELINE.BOND_BREAK_FROM_MS / 1000)};
-const float BREAK_SPAN = ${f(TIMELINE.BOND_BREAK_SPAN_MS / 1000)};
 const float RETRACT_S  = ${f(TIMELINE.BOND_RETRACT_MS / 1000)};
 const float CAGE_R     = ${f(GEOMETRY.CAGE_R_PX)};
 const float CAM_D      = ${f(GEOMETRY.CAMERA_D)};
@@ -61,7 +61,7 @@ vec3 modal(int idx, vec3 r, float t) {
   float on = clamp(t / 0.02, 0.0, 1.0);
   uint u = uint(idx);
   vec3 hd = normalize(vec3(hashI(u, 11u), hashI(u, 12u), hashI(u, 13u)) - 0.5 + 1e-3);
-  vec4 env = AMP * exp(-t / TAU_D) * sin(TAU * uModeF * t + vec4(hashI(u, 14u) * TAU, 0.0, 0.0, 0.0)) * on;
+  vec4 env = AMP * uModeGain * exp(-t / TAU_D) * sin(TAU * uModeF * t + vec4(hashI(u, 14u) * TAU, 0.0, 0.0, 0.0)) * on;
   r += hd * env.x;                    // C-H stretch: per vertex
   r += vec3(r.x, -r.y, 0.0) * env.y;  // C=C stretch: quadrupolar
   r *= 1.0 + env.z;                   // ring breathing: radial
@@ -135,7 +135,7 @@ void main() {
     alpha = vertexArrival(i, t) * uCageA * depthA * G_VERTEX;
     col = mix(col, vec3(1.0), 0.35);
   } else {
-    float breakT = BREAK_S + BREAK_SPAN * hashI(uint(gl_InstanceID), 21u);
+    float breakT = uBreak.x + uBreak.y * hashI(uint(gl_InstanceID), 21u);
     float retract = clamp((t - breakT) / RETRACT_S, 0.0, 1.0);
     halfW = 0.5 * wScale;
     alpha = min(arrival(i, t), arrival(j, t)) * depthA * G_BOND * (1.0 - step(1.0, retract));

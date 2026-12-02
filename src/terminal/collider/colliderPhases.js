@@ -10,6 +10,8 @@
 // whole collision at double speed. Everything else in this file is the
 // stereochemical collider's timeline (spec 2026-09-24).
 
+import { REGIME_COS } from '../scent/compoundingProfile';
+
 export const ACCELERATE_MS = 1800; // was progress = t / 108
 export const COLLIDE_MS    = 2500; // was t > 150 -> result
 
@@ -150,6 +152,51 @@ export function vertexArrival(tSec) {
     GAINS.VERTEX_TRANSIT * smoothstep01(0, TIMELINE.VERTEX_TRANSIT_IN_MS, ms),
     smoothstep01(TIMELINE.ARRIVE_FROM_MS, TIMELINE.ARRIVE_TO_MS, ms),
   );
+}
+
+// ══ Regime-driven envelopes ══════════════════════════════════════════════════
+// The chess board reads the sealed cos θ and picks a regime (REGIME_COS). The
+// chamber reads the same number and plays the same story: an aligned pair is
+// today's collision (o = 0); an orthogonal one hits harder, rings louder and
+// its cage fails earlier and more raggedly. The knots sit on the board's own
+// regime cut-offs, so the chamber and the board change character together.
+//   cos >= 0.90 -> 0   ·   grandmasterBelow -> 0.35   ·   avantBelow -> 0.65
+//   cos <= 0.40 -> 1
+const ORTHO_KNOTS = Object.freeze([
+  [0.90, 0],
+  [REGIME_COS.grandmasterBelow, 0.35],
+  [REGIME_COS.avantBelow, 0.65],
+  [0.40, 1],
+]);
+
+export function orthogonality(cosTheta) {
+  if (typeof cosTheta !== 'number' || !Number.isFinite(cosTheta)) return 0;
+  const K = ORTHO_KNOTS;
+  if (cosTheta >= K[0][0]) return 0;
+  if (cosTheta <= K[K.length - 1][0]) return 1;
+  for (let i = 1; i < K.length; i++) {
+    if (cosTheta >= K[i][0]) {
+      const [c0, o0] = K[i - 1];
+      const [c1, o1] = K[i];
+      return o0 + ((cosTheta - c0) / (c1 - c0)) * (o1 - o0);
+    }
+  }
+  return 1;
+}
+
+// Everything the shaders and chamber take from o. o = 0 is the shipped look.
+// The bond window only ever moves earlier: it ends no later than the shipped
+// window (500 + 150 + BOND_RETRACT) at any o, 630 ms at o = 1.
+export function regimeEnvelope(o) {
+  const x = Number.isFinite(o) ? clamp01(o) : 0;
+  return {
+    shockGain: 1 + 0.6 * x,
+    ringGain: 1 + 0.5 * x,
+    modeGain: 1 + 0.8 * x,
+    breakFromS: (TIMELINE.BOND_BREAK_FROM_MS - 200 * x) / 1000,
+    breakSpanS: (TIMELINE.BOND_BREAK_SPAN_MS + 150 * x) / 1000,
+    ring3Floor: x,
+  };
 }
 
 export function createTiming() {

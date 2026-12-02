@@ -22,6 +22,7 @@ import { buildParticleSeeds, PARTICLE_COUNT } from './particleSeeds';
 import {
   PHASE_ID, MODES, GEOMETRY,
   createTiming, timingInto, modeFrequency, ringThreeWeight, mixHue01, snapMsFor,
+  orthogonality, regimeEnvelope,
 } from './colliderPhases.js';
 import { FIELD_VS, FIELD_FS, FIELD_UNIFORMS } from './fieldShader.js';
 import { STREAK_VS, STREAK_UNIFORMS } from './streakShader.js';
@@ -65,6 +66,7 @@ function createChamberCtx() {
       h01a: 0, h01b: 0, hMix: 0,
       massA: DEFAULT_MASS, massB: DEFAULT_MASS, mBar: DEFAULT_MASS,
       locusX: 0, spin: 1, modeF: new Float32Array(4), ring3W: 0,
+      ortho: 0, env: regimeEnvelope(0),
     },
     timing: createTiming(),
     ringA: new Float32Array(3),
@@ -122,13 +124,13 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
   gl.uniform3f(U.uHue, D.h01a, D.h01b, D.hMix);
   gl.uniform2f(U.uSel, p.selA ? 1 : 0, p.selB ? 1 : 0);
   gl.uniform2f(U.uLocus, D.locusX, 0);
-  gl.uniform2f(U.uShock, T.shockR, T.shockA);
+  gl.uniform2f(U.uShock, T.shockR, T.shockA * D.env.shockGain);
   gl.uniform1f(U.uGlint, T.glint);
   gl.uniform3fv(U.uRingR, T.ringR);
   const ra = ctx.ringA;
-  ra[0] = T.ringA[0];
-  ra[1] = T.ringA[1];
-  ra[2] = T.ringA[2] * D.ring3W;
+  ra[0] = T.ringA[0] * D.env.ringGain;
+  ra[1] = T.ringA[1] * D.env.ringGain;
+  ra[2] = T.ringA[2] * D.ring3W * D.env.ringGain;
   gl.uniform3fv(U.uRingA, ra);
   gl.uniform3fv(U.uRingP, T.ringP);
   gl.uniform1f(U.uDirect, half ? 0 : 1);
@@ -161,6 +163,8 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
     gl.uniform1f(C.U.uCageA, T.cageA);
     gl.uniform1f(C.U.uSquash, T.squash);
     gl.uniform4fv(C.U.uModeF, D.modeF);
+    gl.uniform1f(C.U.uModeGain, D.env.modeGain);
+    gl.uniform2f(C.U.uBreak, D.env.breakFromS, D.env.breakSpanS);
     gl.uniform1f(C.U.uSpin, D.spin);
     gl.uniform3f(C.U.uHue3, D.h01a, D.h01b, D.hMix);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, CAGE_INSTANCE_COUNT);
@@ -319,7 +323,11 @@ export default function ColliderChamber({
     D.locusX = GEOMETRY.LOCUS_PX_PER_MASS * locusScale * (D.massA - D.massB); // lands toward the lighter beam
     D.spin = D.massA - D.massB < 0 ? -1 : 1;
     for (let k = 0; k < 4; k++) D.modeF[k] = modeFrequency(MODES[k].f0, D.mBar);
-    D.ring3W = ringThreeWeight(D.mBar);
+    // cos θ arrives with the metrics at impact; before that the chamber is the
+    // shipped look (ortho 0). The board reads the same sealed number.
+    D.ortho = metrics ? orthogonality(metrics.cosine) : 0;
+    D.env = regimeEnvelope(D.ortho);
+    D.ring3W = Math.max(ringThreeWeight(D.mBar), D.env.ring3Floor);
     const b = ctx.beamBuf;
     for (let i = 0; i < 16; i++) {
       const s = beams ? beams[i] : null;
@@ -329,7 +337,7 @@ export default function ColliderChamber({
       b[i * 4 + 3] = 0;
     }
     snap();
-  }, [phase, hueA, hueB, selA, selB, massA, massB, beams, phaseStartedAt, snap]);
+  }, [phase, hueA, hueB, selA, selB, massA, massB, beams, metrics, phaseStartedAt, snap]);
 
   // Width is fluid; height is fixed. Resize without rebuilding the programs;
   // the accumulator follows the backing store here and only here.
