@@ -195,14 +195,15 @@ export function orthogonality(cosTheta) {
 
 // Everything the shaders and chamber take from o. o = 0 is the shipped look.
 // The bond window only ever moves earlier: it ends no later than the shipped
-// window (500 + 150 + BOND_RETRACT) at any o, 630 ms at o = 1.
+// window (500 + 150 + BOND_RETRACT) at any o; at o = 1 it runs 350 -> 650 ms
+// and ends exactly there (gains tuned by contact sheet, 2026-12-03).
 export function regimeEnvelope(o) {
   const x = Number.isFinite(o) ? clamp01(o) : 0;
   return {
-    shockGain: 1 + 0.6 * x,
-    ringGain: 1 + 0.5 * x,
+    shockGain: 1 + 1.2 * x,
+    ringGain: 1 + 0.35 * x,
     modeGain: 1 + 0.8 * x,
-    breakFromS: (TIMELINE.BOND_BREAK_FROM_MS - 200 * x) / 1000,
+    breakFromS: (TIMELINE.BOND_BREAK_FROM_MS - 150 * x) / 1000,
     breakSpanS: (TIMELINE.BOND_BREAK_SPAN_MS + 150 * x) / 1000,
     ring3Floor: x,
   };

@@ -103,6 +103,11 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
   const { w, h } = ctx.size;
   const px = w > 0 ? gl.canvas.width / w : 1;
   const half = A.mode === 'half-float';
+  // Dev scrub can pin the orthogonality o (contact sheets across the regimes);
+  // otherwise the envelope is the one derived from this collision's cos θ.
+  const pinned = ctx.scrub && ctx.scrub.ortho != null;
+  const env = pinned ? regimeEnvelope(ctx.scrub.ortho) : D.env;
+  const ring3W = pinned ? Math.max(ringThreeWeight(D.mBar), env.ring3Floor) : D.ring3W;
 
   if (half) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, A.fbo);
@@ -126,13 +131,13 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
   gl.uniform3f(U.uMix, D.mix[0], D.mix[1], D.mix[2]);
   gl.uniform2f(U.uSel, p.selA ? 1 : 0, p.selB ? 1 : 0);
   gl.uniform2f(U.uLocus, D.locusX, 0);
-  gl.uniform2f(U.uShock, T.shockR, T.shockA * D.env.shockGain);
+  gl.uniform2f(U.uShock, T.shockR, T.shockA * env.shockGain);
   gl.uniform1f(U.uGlint, T.glint);
   gl.uniform3fv(U.uRingR, T.ringR);
   const ra = ctx.ringA;
-  ra[0] = T.ringA[0] * D.env.ringGain;
-  ra[1] = T.ringA[1] * D.env.ringGain;
-  ra[2] = T.ringA[2] * D.ring3W * D.env.ringGain;
+  ra[0] = T.ringA[0] * env.ringGain;
+  ra[1] = T.ringA[1] * env.ringGain;
+  ra[2] = T.ringA[2] * ring3W * env.ringGain;
   gl.uniform3fv(U.uRingA, ra);
   gl.uniform3fv(U.uRingP, T.ringP);
   gl.uniform1f(U.uDirect, half ? 0 : 1);
@@ -165,8 +170,8 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
     gl.uniform1f(C.U.uCageA, T.cageA);
     gl.uniform1f(C.U.uSquash, T.squash);
     gl.uniform4fv(C.U.uModeF, D.modeF);
-    gl.uniform1f(C.U.uModeGain, D.env.modeGain);
-    gl.uniform2f(C.U.uBreak, D.env.breakFromS, D.env.breakSpanS);
+    gl.uniform1f(C.U.uModeGain, env.modeGain);
+    gl.uniform2f(C.U.uBreak, env.breakFromS, env.breakSpanS);
     gl.uniform1f(C.U.uSpin, D.spin);
     gl.uniform2f(C.U.uHue2, D.h01a, D.h01b);
     gl.uniform3f(C.U.uMix, D.mix[0], D.mix[1], D.mix[2]);
@@ -198,9 +203,11 @@ function paintChamber(host, elapsedMs, ctx, clockS) {
 const installScrub = import.meta.env.DEV
   ? (ctxRef, hostRef, snap) => {
     if (typeof window === 'undefined') return undefined;
-    window.__scentScrub = (scrubPhase, ms) => {
+    // ortho (optional, 0..1) pins the regime envelope for contact sheets.
+    window.__scentScrub = (scrubPhase, ms, ortho) => {
       const ctx = ctxRef.current;
       ctx.scrub = scrubPhase == null ? null : { phase: scrubPhase, ms: Number.isFinite(ms) ? ms : 0 };
+      if (ctx.scrub && Number.isFinite(ortho)) ctx.scrub.ortho = ortho;
       const host = hostRef.current;
       if (!ctx.scrub) snap();
       else if (host) paintChamber(host, 0, ctx);
