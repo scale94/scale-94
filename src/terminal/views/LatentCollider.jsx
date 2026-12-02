@@ -19,7 +19,7 @@ import { DOMAINS, ELEM_DOMAINS, PHIL_MATH_DOMAINS, LIFE_HUM_DOMAINS, COGN_SYNTH_
 import { buildPerfumeCard, buildTesseractProfile } from '../collider/perfumeCard.js';
 import { generateManifestMarkdown } from '../collider/manifest.js';
 import { DOMAIN_SPHERE_MAP } from '../collider/domainSphereMap.js';
-import { geometryOf } from '../collider/geometry.js';
+import { geometryOf, collisionGeometryOf } from '../collider/geometry.js';
 import { sealAccordForSpine } from '../lib/sealAccordForSpine.js';
 import { aetherDeps } from '../lib/aetherRuntime.js';
 import { formatFingerprint, VOLATILE_LABEL } from '../lib/identityVault.js';
@@ -656,8 +656,23 @@ export default function LatentCollider({ onPolarity } = {}) {
           .sort((a, b) => b.delta - a.delta)
           .slice(0, 4);
 
-        parsed.sphereSim = fullEdge.sim;
         parsed.dims = fullEdge.dims;
+      }
+
+      // ── One geometry for both kernel paths ─────────────────────────
+      // cos, angle, novelty, coherence, viability and class come from the
+      // sphere vectors, never from the kernel's own expanded-space numbers, so the chamber
+      // overlay, the result card, the narrative and the sealed accord agree.
+      const geo = collisionGeometryOf(a, b);
+      if (geo) {
+        parsed.cosine = geo.cosTheta;
+        parsed.sphereSim = geo.cosTheta;
+        parsed.angle = geo.angle;
+        parsed.novelty = geo.novelty;
+        parsed.coherence = geo.coherence;
+        parsed.viability = geo.viability;
+        parsed.vClass = geo.vClass;
+        parsed.projNorm = geo.projNorm;
       }
 
       if (paradoxResult) {
