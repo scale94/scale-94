@@ -1,6 +1,6 @@
 // src/terminal/quintessence/__tests__/reliquaryView.test.jsx — the schematic
 // names its readers (registry spec §4: every slot annotated individually).
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ReliquaryView from '../ReliquaryView';
@@ -9,6 +9,22 @@ import { sealScentForTests } from './scentFixture';
 import { emit, _resetForTests } from '../../../observatory/observatoryBus';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// The reveal's own timeline is pinned in accordReveal.test.jsx; here a stub the test ends by hand.
+vi.mock('../../mercury/AccordReveal', async (orig) => ({
+  ...(await orig()),
+  default: function RevealStub({ formula, aeadBytes, signature, onDone }) {
+    const { useRef } = require('react');
+    const first = useRef(formula);
+    return (
+      <div data-testid="accord-reveal-stub" data-bytes={aeadBytes.length} data-signed={signature?.state ?? 'none'}
+        data-same-formula={first.current === formula ? 'true' : 'false'}>
+        ENVELOPE · ACCORD UNSEALED
+        <button type="button" data-testid="reveal-finish" onClick={() => onDone?.()}>finish</button>
+      </div>
+    );
+  },
+}));
 
 let container = null;
 let root = null;
@@ -106,6 +122,7 @@ import { TYPE_NAMES } from '../../scent/formulaEngine';
 import { REAL_ACCORD, RAMP_SALT, ENVELOPE_META } from '../../scent/__tests__/accordFixture';
 import { expectEveryNumberFromFormula } from '../../scent/__tests__/formulaNumbers';
 import { LAYER_HEX } from '../../mercury/AccordReveal';
+import { signLine } from '../../mercury/revealSchedule';
 
 const FORMULA = buildAccordFormula(
   { baseAccord: REAL_ACCORD, salt: RAMP_SALT() },
@@ -206,6 +223,71 @@ describe('ReliquaryView — the opened vial (scent-aether P3)', () => {
   });
 });
 
+describe('ReliquaryView — one Kernel of Quintessence block', () => {
+  it('holds title, reliquary line, seal, compiled source and formula in a single frame', () => {
+    showSealed(ART(FORMULA));
+    const block = container.querySelector('[data-testid="reliquary-sealed"]');
+    expect(block.querySelector('h3').textContent).toBe('◈ Kernel of Quintessence · BUILD 0xABABABAB · VERDICT PLOMO');
+    expect(block.textContent).toContain('the reliquary · one kernel at a time');
+    expect(block.textContent).toContain(`SEAL sha256:${'ab'.repeat(32)}`);
+    expect(block.querySelector('pre')).toBeTruthy();
+    expect(block.contains(bench())).toBe(true);
+    expect(block.className).toContain('border');
+    expect(block.className).not.toContain('max-w-');
+  });
+
+  it('prints one header, one formula, one log, with the bench unboxed inside the frame', () => {
+    showSealed(ART(FORMULA));
+    expect(container.querySelectorAll('h3')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-testid="formula-bench"]')).toHaveLength(1);
+    expect(container.textContent.match(/what shaped it/g)).toHaveLength(1);
+    expect(container.textContent.match(/IFRA · fine fragrance/g)).toHaveLength(1);
+    expect(container.textContent).toContain('[compiled rust kernel]');
+    expect(bench().className).not.toMatch(/(^| )border( |$)|bg-black/);
+  });
+
+  it('carries the signature line the reveal showed', () => {
+    const signature = { state: 'signed', alg: 'ML-DSA-65', sig: 'c2ln', sigBytes: 3309, pkBytes: 1952, fp: '0123456789abcdef0123456789abcdef' };
+    showSealed({ ...ART(FORMULA), signature });
+    expect(container.querySelector('[data-testid="reliquary-signature"]').textContent).toBe(signLine(signature).text);
+  });
+
+  it('one bounded scroll holds the formula first, then the divider, then the compiled source', () => {
+    showSealed(ART(FORMULA));
+    const scroll = container.querySelector('[data-testid="kernel-scroll"]');
+    expect(scroll.style.maxHeight).toBe('clamp(460px, 58vh, 640px)');
+    expect(scroll.className).toContain('overflow-y-auto');
+    const pre = container.querySelector('pre');
+    const divider = container.querySelector('[data-testid="kernel-divider"]');
+    for (const el of [bench(), divider, pre]) expect(scroll.contains(el)).toBe(true);
+    expect(bench().compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider.textContent).toContain('[compiled rust kernel]');
+    // no scroll inside the scroll: the source never scrolls vertically on its own
+    expect(pre.className).not.toMatch(/max-h-|overflow-auto|overflow-y-auto/);
+    expect(pre.className).toContain('text-emerald-300/90');
+  });
+
+  it('the header stays outside the scroll: title, copy the seal, batch toggles, dossier exports', () => {
+    showSealed(ART(FORMULA));
+    const scroll = container.querySelector('[data-testid="kernel-scroll"]');
+    const block = container.querySelector('#kernel-of-quintessence');
+    expect(block).toBe(container.querySelector('[data-testid="reliquary-sealed"]'));
+    expect(scroll.contains(block.querySelector('h3'))).toBe(false);
+    const toolbar = container.querySelector('[data-testid="bench-toolbar"]');
+    expect(container.querySelectorAll('[data-testid="bench-toolbar"]')).toHaveLength(1);
+    expect(scroll.contains(toolbar)).toBe(false);
+    const labels = [...block.querySelectorAll('button')].map((b) => b.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['copy the seal →', '7.00 g / 10 ml', '10.00 g / 15 ml', '↓ dossier .html', '↓ .md']));
+  });
+
+  it('a legacy kernel has no batch or dossier controls', () => {
+    showSealed(ART(null));
+    expect(container.querySelector('[data-testid="bench-toolbar"]')).toBeNull();
+    expect(container.querySelector('[data-testid="kernel-divider"]')).toBeTruthy();
+  });
+});
+
 describe('ReliquaryView — the collided nodes above the formula', () => {
   const PAIR = 'Mercury Messenger Precession × Mycelial Network Topology';
   const line = () => container.querySelector('[data-testid="reliquary-accord"]');
@@ -213,7 +295,8 @@ describe('ReliquaryView — the collided nodes above the formula', () => {
   it('names the accord and its domain pair, right above FORMULA', () => {
     showSealed({ ...ART(FORMULA), collision: { cardName: '☿×MYCEL', pair: PAIR } });
     expect(line().textContent).toBe(`ACCORD · ☿×MYCEL (${PAIR})`);
-    expect(line().nextElementSibling).toBe(bench());
+    // the sheet's wrapper (its fade-in) sits right under the line; the bench leads it
+    expect(line().nextElementSibling.firstElementChild).toBe(bench());
   });
 
   it('a recompile replaces the line', () => {
@@ -239,7 +322,6 @@ describe('ReliquaryView — the collided nodes above the formula', () => {
 });
 
 // ── scent-aether P4 Task 4: take the dossier home ──────────────────────────
-import { vi } from 'vitest';
 import { buildDossierPayload } from '../../scent/dossierPayload';
 import { compileFixtureArtifact, FIXTURE_SIGNER, REAL_CARD } from '../../scent/__tests__/accordFixture';
 import { _resetDossierFontsForTests } from '../../lib/dossierFonts';
@@ -308,5 +390,83 @@ describe('ReliquaryView — the dossier export (scent-aether P4)', () => {
     expect(text).toContain('UNSIGNED — compiled before the dossier was signed');
     const d = new DOMParser().parseFromString(text, 'text/html');
     expect(JSON.parse(d.getElementById('dossier-payload').textContent).signer).toBeNull();
+  });
+});
+
+describe('ReliquaryView — Phase 2 streams here, then settles in place', () => {
+  const HASH = 'ab'.repeat(32);
+  const REVEAL = { hash: HASH, aeadBytes: new Uint8Array([1, 2, 3]), signature: null };
+  const scroll = () => container.querySelector('[data-testid="kernel-scroll"]');
+  const copyBtn = () => [...container.querySelectorAll('button')].find((b) => b.textContent.includes('copy the seal'));
+  function showRevealing(onRevealDone) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...ART(FORMULA), collision: { cardName: '☿×MYCEL', pair: null } }));
+    act(() => { root.render(<ReliquaryView key="phase2" reveal={REVEAL} onRevealDone={onRevealDone} />); });
+  }
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('prints the live reveal inside the one scroll, under the accord line; the sheet and source wait', () => {
+    showRevealing(vi.fn());
+    const stub = container.querySelector('[data-testid="accord-reveal-stub"]');
+    expect(scroll().contains(stub)).toBe(true);
+    expect(stub.dataset.bytes).toBe('3');
+    expect(container.querySelector('[data-testid="reliquary-accord"]').compareDocumentPosition(stub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bench()).toBeNull();
+    expect(container.querySelector('[data-testid="kernel-divider"]')).toBeNull();
+    expect(container.querySelector('pre')).toBeNull();
+    expect(scroll().dataset.phase).toBe('reveal');
+  });
+
+  it('a re-render mid-reveal (any bus event) hands the reveal the very same formula, so its clock never restarts', () => {
+    showRevealing(vi.fn());
+    act(() => { emit('gaze', 'art_regime', { r: 3.7, lyapunov: 0.02, regime: 'CHAOS' }); });
+    act(() => { vi.advanceTimersByTime(0); });
+    act(() => { root.render(<ReliquaryView key="phase2" reveal={REVEAL} onRevealDone={vi.fn()} />); });
+    expect(container.querySelector('[data-testid="accord-reveal-stub"]').dataset.sameFormula).toBe('true');
+  });
+
+  it('holds the header controls hidden but laid out, so their arrival moves nothing', () => {
+    showRevealing(vi.fn());
+    const toolbar = container.querySelector('[data-testid="bench-toolbar"]');
+    expect(toolbar).toBeTruthy();
+    expect(toolbar.parentElement.style.visibility).toBe('hidden');
+    expect(copyBtn().style.visibility).toBe('hidden');
+  });
+
+  it('when the reveal ends, it fades out, then the formula, divider and source fade in where it was', () => {
+    const done = vi.fn();
+    showRevealing(done);
+    act(() => { container.querySelector('[data-testid="reveal-finish"]').click(); });
+    expect(scroll().dataset.phase).toBe('settling');
+    expect(container.querySelector('[data-testid="reliquary-reveal"]').className).toContain('kq-revealOut');
+    expect(done).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(scroll().dataset.phase).toBe('done');
+    expect(container.querySelector('[data-testid="accord-reveal-stub"]')).toBeNull();
+    for (const el of [bench(), container.querySelector('[data-testid="kernel-divider"]'), container.querySelector('pre')]) {
+      expect(scroll().contains(el)).toBe(true);
+    }
+    expect(bench().parentElement.className).toContain('kq-fadeIn');
+    expect(copyBtn().style.visibility).toBe('visible');
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('the host dropping `reveal` after the end keeps the fade (no class lost mid-run, no remount)', () => {
+    const done = vi.fn();
+    showRevealing(done);
+    act(() => { container.querySelector('[data-testid="reveal-finish"]').click(); });
+    act(() => { vi.advanceTimersByTime(200); });
+    const sheet = bench();
+    act(() => { root.render(<ReliquaryView key="phase2" reveal={null} onRevealDone={done} />); });
+    expect(bench()).toBe(sheet);
+    expect(sheet.parentElement.className).toContain('kq-fadeIn');
+  });
+
+  it('a reveal for another seal is ignored: the sheet prints at once', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(ART(FORMULA)));
+    act(() => { root.render(<ReliquaryView key={Math.random()} reveal={{ ...REVEAL, hash: 'cd'.repeat(32) }} />); });
+    expect(container.querySelector('[data-testid="accord-reveal-stub"]')).toBeNull();
+    expect(bench()).toBeTruthy();
+    expect(copyBtn().style.visibility).toBe('visible');
   });
 });

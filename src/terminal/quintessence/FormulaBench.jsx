@@ -41,14 +41,61 @@ function Section({ title, children }) {
   );
 }
 
-export default function FormulaBench({ formula, onExport = null }) {
+// The batch toggle and the dossier export. The sealed kernel carries them in its fixed header
+// (ReliquaryView), so they stay in reach however far the formula scrolls.
+export function BenchToolbar({ formula, pick, onPick, onExport = null }) {
   const names = Object.keys(formula.batches);
-  const [pick, setPick] = useState(names.includes('small') ? 'small' : names[0]);
+  return (
+    <div data-testid="bench-toolbar" className="flex flex-wrap items-center gap-2 font-mono">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="batch">
+        {names.map((n) => {
+          const bb = formula.batches[n];
+          const on = n === pick;
+          return (
+            <button key={n} type="button" aria-pressed={on ? 'true' : 'false'} onClick={() => onPick(n)}
+              className="border px-3 py-1 text-[10px] tracking-[0.15em]"
+              style={{ color: on ? PRIMARY : MUTED, borderColor: on ? ASH : '#3f3f46' }}>
+              {batchLabel(bb.batch)}
+            </button>
+          );
+        })}
+      </div>
+      {/* Right beside the batch it exports: the dossier is written at the batch picked here. */}
+      {onExport && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="dossier">
+          <span aria-hidden="true" className="h-4 w-px mx-1" style={{ background: '#3f3f46' }} />
+          <button type="button" onClick={() => onExport(pick, 'html')}
+            className="border px-3 py-1 text-[10px] tracking-[0.15em]"
+            style={{ color: ASH, borderColor: '#3f3f46' }}>
+            ↓ dossier .html
+          </button>
+          <button type="button" onClick={() => onExport(pick, 'md')}
+            className="border px-3 py-1 text-[10px] tracking-[0.15em]"
+            style={{ color: MUTED, borderColor: '#3f3f46' }}>
+            ↓ .md
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const defaultBatch = (formula) => {
+  const names = Object.keys(formula.batches);
+  return names.includes('small') ? 'small' : names[0];
+};
+
+// Uncontrolled, the bench carries its own toolbar. Controlled (pick + onPick), the host carries it.
+export default function FormulaBench({ formula, onExport = null, pick: pickProp, onPick }) {
+  const [ownPick, setOwnPick] = useState(() => defaultBatch(formula));
+  const controlled = pickProp !== undefined;
+  const pick = controlled ? pickProp : ownPick;
   const b = formula.batches[pick];
   const e = formula.envelope;
 
   return (
-    <div data-testid="formula-bench" className="mb-6 border border-zinc-800/70 bg-black/60 p-5 font-mono text-[11px] leading-relaxed max-w-2xl">
+    // A section of the sealed kernel's one printout: no box of its own.
+    <div data-testid="formula-bench" className="mb-4 font-mono text-[11px] leading-relaxed max-w-2xl">
       {b.state === 'ok' ? (
         <div className="tracking-[0.2em] uppercase" style={{ color: GOLD_HEX }}>
           FORMULA · {TYPE_NAMES[b.element]} · {b.actualPct.toFixed(2)}% concentrate
@@ -57,35 +104,11 @@ export default function FormulaBench({ formula, onExport = null }) {
         <div className="tracking-[0.2em] uppercase" style={{ color: ASH }}>FORMULA · {formula.modulators.element}</div>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="batch">
-          {names.map((n) => {
-            const bb = formula.batches[n];
-            const on = n === pick;
-            return (
-              <button key={n} type="button" aria-pressed={on ? 'true' : 'false'} onClick={() => setPick(n)}
-                className="border px-3 py-1 text-[10px] tracking-[0.15em]"
-                style={{ color: on ? PRIMARY : MUTED, borderColor: on ? ASH : '#3f3f46' }}>
-                {batchLabel(bb.batch)}
-              </button>
-            );
-          })}
+      {!controlled && (
+        <div className="mt-3">
+          <BenchToolbar formula={formula} pick={pick} onPick={onPick ?? setOwnPick} onExport={onExport} />
         </div>
-        {onExport && (
-          <>
-            <button type="button" onClick={() => onExport(pick, 'html')}
-              className="border px-3 py-1 text-[10px] tracking-[0.15em] ml-auto"
-              style={{ color: ASH, borderColor: '#3f3f46' }}>
-              ↓ dossier .html
-            </button>
-            <button type="button" onClick={() => onExport(pick, 'md')}
-              className="border px-3 py-1 text-[10px] tracking-[0.15em]"
-              style={{ color: MUTED, borderColor: '#3f3f46' }}>
-              ↓ .md
-            </button>
-          </>
-        )}
-      </div>
+      )}
 
       {b.state !== 'ok' ? (
         <div className="mt-4 text-rose-300/80">FORMULA INFEASIBLE AT {b.batch.grams.toFixed(2)} g — {b.reason}</div>

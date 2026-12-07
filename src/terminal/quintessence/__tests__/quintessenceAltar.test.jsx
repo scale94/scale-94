@@ -43,16 +43,7 @@ vi.mock('../../lib/signDossier', async (orig) => ({
   signDossier: vi.fn(async () => ({ dossierPayload: '{"signed":"payload"}', signature: SIGNED })),
 }));
 
-// The reveal is pinned in accordReveal.test.jsx; here a stub that finishes after 500 ms.
-vi.mock('../../mercury/AccordReveal', async () => {
-  const { useEffect } = await import('react');
-  return {
-    default: function RevealStub({ formula, aeadBytes, signature, onDone }) {
-      useEffect(() => { const id = setTimeout(() => onDone?.(), 500); return () => clearTimeout(id); }, [onDone]);
-      return <div data-testid="accord-reveal-stub" data-rows={formula.batches.small.rows.length} data-bytes={aeadBytes.length} data-signed={signature?.state ?? 'none'} />;
-    },
-  };
-});
+// The reveal no longer prints at the altar: it is handed to the host (onReveal) and pinned in reliquaryView.test.jsx.
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,6 +52,7 @@ const ELEMENT_IDS = ['FIRE', 'AIR', 'EARTH', 'WATER'];
 let container = null;
 let root = null;
 let onNavigate = null;
+let onReveal = null;
 
 function sealButtons() {
   return [...container.querySelectorAll('button')]
@@ -89,10 +81,11 @@ beforeEach(() => {
   resetBus();
   localStorage.clear();
   onNavigate = vi.fn();
+  onReveal = vi.fn();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => { root.render(<QuintessenceAltar onNavigate={onNavigate} />); });
+  act(() => { root.render(<QuintessenceAltar onNavigate={onNavigate} onReveal={onReveal} />); });
 });
 
 afterEach(() => {
@@ -381,7 +374,7 @@ describe('QuintessenceAltar — bus emits', () => {
     expect(edge()).toEqual(['kernel_ignited']);
     expect(events.find(e => e.kind === 'kernel_ignited').payload).toEqual({ element: 'FIRE' });
     await flush(650 * 6 + 50);
-    expect(container.textContent).toContain('BUILD 0xABC123DE'); // stage 6 rendered
+    expect(container.textContent).toContain('KERNEL SEALED'); // stage 6 rendered
     expect(edge()).toEqual(['kernel_ignited', 'kernel_sealed']);
     expect(events.find(e => e.kind === 'kernel_sealed').payload).toEqual({ hash: 'abc123def456' });
   });
@@ -484,7 +477,8 @@ describe('QuintessenceAltar — the accord opens at ignite', () => {
     expect(stored.dossierPayload).toBe('{"signed":"payload"}');
     expect(stored.signature).toEqual(SIGNED);
     expect(stored.hash).toBe(artifactArg.hash);
-    expect(container.querySelector('[data-testid="accord-reveal-stub"]').getAttribute('data-signed')).toBe('signed');
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(onReveal.mock.calls[0][0].signature).toEqual(SIGNED);
   });
 
   it('a signature that cannot be made never blocks the compile: the formula seals, unsigned', async () => {
@@ -537,30 +531,89 @@ describe('QuintessenceAltar — the reveal (scent-aether P3 Task 5)', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.mocked(compileKernel).mockClear(); completeSpine(); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it('a formula artifact: the reveal runs over the envelope bytes, then ◈ BUILD', async () => {
+  it('a formula artifact: Phase 2 is handed to the host in the tick that seals, and the altar is sealed at once', async () => {
+    const order = [];
+    const handoff = vi.fn((r) => order.push(['reveal', r]));
+    act(() => { root.render(<QuintessenceAltar onNavigate={onNavigate} onReveal={handoff} />); });
+    const off = subscribe((e) => { if (e.kind === 'kernel_sealed') order.push(['sealed', e.payload.hash]); });
     const real = (await vi.importActual('../compileKernel')).compileKernel;
     vi.mocked(compileKernel).mockImplementationOnce(real);
     const seal = sealFor('EARTH');
     act(() => { seal.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
     await flush(1200 + 650 * 6 + 50);
-    const stub = container.querySelector('[data-testid="accord-reveal-stub"]');
-    expect(stub).toBeTruthy();
-    expect(Number(stub.dataset.rows)).toBeGreaterThan(0);
+    off();
+    // the hand-off precedes kernel_sealed (the Eye's unlock spin), for the same seal
+    expect(order.map(([k]) => k)).toEqual(['reveal', 'sealed']);
+    const r = order[0][1];
+    expect(r.hash).toBe(order[1][1]);
     // the fixture envelope's aead_ct is 'AAAA' → 3 bytes, decoded from the spine
-    expect(Number(stub.dataset.bytes)).toBe(3);
-    expect(container.textContent).not.toContain('◈ BUILD');
-    await flush(520);
-    expect(container.textContent).toContain('◈ BUILD');
-    // the reveal stays at its end state above the build line
-    expect(container.querySelector('[data-testid="accord-reveal-stub"]')).toBeTruthy();
+    expect(r.aeadBytes.length).toBe(3);
+    // the altar prints no reveal of its own: no ENVELOPE / ACCORD UNSEALED text here
+    expect(container.querySelector('[data-testid="accord-reveal-stub"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/ACCORD UNSEALED|ENVELOPE/);
+    const sealed = container.querySelector('[data-testid="altar-sealed"]');
+    expect(sealed).toBeTruthy();
+    const tiles = [...sealed.querySelectorAll('[data-element]')];
+    expect(tiles.map(t => t.dataset.element)).toEqual(['FIRE', 'AIR', 'EARTH', 'WATER']);
+    expect(tiles.filter(t => t.dataset.sealed === 'true').map(t => t.dataset.element)).toEqual(['EARTH']);
+    const strip = container.querySelector('[data-testid="altar-sealed-strip"]').textContent;
+    expect(strip).toMatch(/BUILD 0x[0-9A-F]{8}/);
+    expect(strip).toContain('ACCORD · Fixture Accord');
+    expect(strip).toMatch(/VERDICT (PLATA|PLOMO)/);
+    expect(container.querySelector('[data-testid="formula-bench"]')).toBeNull();
+    const labels = [...container.querySelectorAll('button')].map(b => b.textContent);
+    expect(labels.some(t => t.includes('view the seal'))).toBe(true);
+    expect(labels.some(t => t.includes('re-seal / purge'))).toBe(true);
   });
 
-  it('an artifact without a formula goes straight to ◈ BUILD (no reveal)', async () => {
+  it('the status line says unsealing while the host streams, then sealed', async () => {
+    const real = (await vi.importActual('../compileKernel')).compileKernel;
+    vi.mocked(compileKernel).mockImplementationOnce(real);
+    const seal = sealFor('EARTH');
+    act(() => { seal.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    await flush(1200 + 650 * 6 + 50);
+    act(() => { root.render(<QuintessenceAltar onNavigate={onNavigate} onReveal={onReveal} unsealing />); });
+    expect(container.textContent).toContain('UNSEALING INTO RELIQUARY');
+    expect(container.textContent).not.toContain('KERNEL SEALED');
+    act(() => { root.render(<QuintessenceAltar onNavigate={onNavigate} onReveal={onReveal} />); });
+    expect(container.textContent).toContain('KERNEL SEALED · EARTH LOCKED');
+  });
+
+  it('an artifact without a formula hands nothing over (no reveal) and is sealed', async () => {
     const seal = sealFor('FIRE');
     act(() => { seal.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
     await flush(1200 + 650 * 6 + 50);
-    expect(container.querySelector('[data-testid="accord-reveal-stub"]')).toBeNull();
-    expect(container.textContent).toContain('◈ BUILD');
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('KERNEL SEALED');
+  });
+
+  const button = (label) => [...container.querySelectorAll('button')].find(b => b.textContent.includes(label));
+
+  it('re-seal opens the altar again and keeps the held kernel', async () => {
+    const seal = sealFor('FIRE');
+    act(() => { seal.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    await flush(1200 + 650 * 6 + 50);
+    act(() => { button('re-seal / purge').click(); });
+    expect(container.querySelector('[data-testid="altar-reseal"]')).toBeTruthy();
+    act(() => { button('re-seal · open the altar').click(); });
+    expect(container.querySelector('[data-testid="altar-sealed"]')).toBeNull();
+    expect(container.textContent).toContain('ALTAR ARMED');
+    expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('purge destroys the held kernel, tells the host, and opens the altar', async () => {
+    const onPurged = vi.fn();
+    act(() => { root.render(<QuintessenceAltar onNavigate={onNavigate} onPurged={onPurged} />); });
+    const seal = sealFor('FIRE');
+    act(() => { seal.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    await flush(1200 + 650 * 6 + 50);
+    expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull();
+    act(() => { button('re-seal / purge').click(); });
+    act(() => { button('purge the kernel').click(); });
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(onPurged).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="altar-sealed"]')).toBeNull();
+    expect(container.textContent).toContain('ALTAR ARMED');
   });
 });
 
@@ -606,7 +659,7 @@ describe('QuintessenceAltar — mouse hold with a kernel already sealed', () => 
     act(() => { go.click(); });
     await flush(650 * 6 + 50);
     expect(compileKernel).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain('◈ BUILD');
+    expect(container.textContent).toContain('KERNEL SEALED');
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
@@ -668,9 +721,12 @@ describe('QuintessenceAltar — the hold under a finger', () => {
   });
   afterEach(() => { offBus(); vi.useRealTimers(); });
 
-  it('an armed seal keeps every browser gesture off the hold target', () => {
+  const zoneOf = (el) => el.querySelector('[data-seal-zone]');
+
+  it('an armed seal keeps every browser gesture off its seal zone, and lets the card around it scroll', () => {
     const seal = sealFor('FIRE');
-    expect(seal.style.touchAction).toBe('none');
+    expect(zoneOf(seal).style.touchAction).toBe('none');
+    expect(seal.style.touchAction).toBe('pan-y');
     expect(seal.style.userSelect).toBe('none');
   });
 
@@ -690,9 +746,9 @@ describe('QuintessenceAltar — the hold under a finger', () => {
     expect(ignited()).toBe(1);
   });
 
-  it('finger drift, a stray pointercancel and a pointerleave do not abort a touch hold', async () => {
+  it('on the seal zone, finger drift, a stray pointercancel and a pointerleave do not abort a touch hold', async () => {
     const seal = sealFor('FIRE');
-    pointer(seal, 'pointerdown');
+    pointer(zoneOf(seal), 'pointerdown');
     tick(400);
     pointer(seal, 'pointermove', { x: 109, y: 114 });
     pointer(seal, 'pointercancel');
@@ -707,6 +763,17 @@ describe('QuintessenceAltar — the hold under a finger', () => {
     pointer(seal, 'pointerdown');
     tick(600);
     if (type === 'pointerup') pointer(seal, type); else touch(seal, type);
+    tick(1200);
+    await flush(0);
+    expect(ignited()).toBe(0);
+    expect(barOf(seal)).toBeNull();
+  });
+
+  it('off the seal zone, a pointercancel is the page scrolling: the hold ends', async () => {
+    const seal = sealFor('FIRE');
+    pointer(seal, 'pointerdown');
+    tick(400);
+    pointer(seal, 'pointercancel');
     tick(1200);
     await flush(0);
     expect(ignited()).toBe(0);

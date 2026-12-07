@@ -10,6 +10,7 @@ import QuintessenceAltar       from '../mercury/QuintessenceAltar';
 import CompiledMercuryKernel     from '../mercury/CompiledMercuryKernel';
 import ReliquaryView          from '../quintessence/ReliquaryView';
 import { loadSealedArtifact } from '../quintessence/sealedArtifact';
+import { useSealRefresh }    from '../quintessence/useSealRefresh';
 import { useMercuryState }    from '../mercury/useMercuryState';
 import { computeInstruments } from '../mercury/instruments';
 import { phoneStageHeightCss } from '../mercury/planet/phoneLayout';
@@ -40,6 +41,53 @@ function usePhoneStage(ref) {
   return st;
 }
 
+// The nearest ancestor that scrolls, else the page.
+function scrollParentOf(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return window;
+}
+
+// The Kernel of Quintessence opens under the altar the instant Phase 2 starts: height (grid 0fr → 1fr) and
+// opacity together. A kernel already held on load is simply there. The clip lifts once open, so the
+// frame's pulse glow is never cut.
+function Unfold({ animate, innerRef, className, children }) {
+  const [still] = useState(() => {
+    try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch (_) { return false; }
+  });
+  const [open, setOpen] = useState(() => !animate || still);
+  const [settled, setSettled] = useState(() => !animate || still);
+  useEffect(() => {
+    if (open) return undefined;
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setOpen(true)); });
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+  // A backgrounded tab may never fire transitionend: lift the clip anyway once the unfold is surely over.
+  useEffect(() => {
+    if (settled || !open) return undefined;
+    const t = setTimeout(() => setSettled(true), 700);
+    return () => clearTimeout(t);
+  }, [open, settled]);
+  return (
+    <div ref={innerRef} className={className}
+      onTransitionEnd={(e) => { if (e.target === e.currentTarget && e.propertyName === 'grid-template-rows') setSettled(true); }}
+      style={{
+        display: 'grid',
+        // minmax(0, 1fr): the one column is the page's width, never the content's. An implicit auto column let
+        // the Rust source's long lines widen the whole block past a phone's screen (the dossier buttons went
+        // off the right edge) once the clip lifted.
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        gridTemplateRows: open ? '1fr' : '0fr',
+        opacity: open ? 1 : 0,
+        transition: settled ? 'none' : 'grid-template-rows 480ms cubic-bezier(0.16,1,0.3,1), opacity 360ms ease-out',
+      }}>
+      <div style={{ minHeight: 0, minWidth: 0, overflow: settled ? 'visible' : 'hidden' }}>{children}</div>
+    </div>
+  );
+}
+
 const DEFAULT_PARAMS = {
   speed:        0.1,
   turbulence:   0.25,
@@ -59,17 +107,45 @@ const DEFAULT_PARAMS = {
 
 export default function MercuryTab({ onNavigateTab }) {
   // The reliquary lives here now (spec §5, revised): the altar forges the seal
-  // and it appears in place, below. sealNonce forces a re-read of the seal after
-  // a compile; sealRef lets the altar scroll the fresh artifact into view.
+  // and it appears in place, below. bumpSeal forces a re-read of the seal the
+  // moment it lands; "view the seal" scrolls to it by its id (#kernel-of-quintessence).
   const [, bumpSeal] = useReducer(x => x + 1, 0);
-  const sealRef = useRef(null);
+  useSealRefresh(bumpSeal);
+  // Phase 2 of the seal (the unlock): the altar hands its live print-out here, and the reliquary streams it.
+  const [reveal, setReveal] = useState(null); // { hash, aeadBytes, signature } while unsealing
+  const reliquaryRef = useRef(null);
+  const startReveal = useCallback((r) => {
+    setReveal(r);
+    // The print-out plays below the altar; if that is under the fold, bring its top into view, unhurried,
+    // leaving the altar's lower edge in sight. The Eye rides in the nav, so it stays in view either way.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = reliquaryRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const vh = window.innerHeight;
+      if (top < vh * 0.62) return;
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      scrollParentOf(el).scrollBy({ top: top - vh * 0.38, behavior: still ? 'auto' : 'smooth' });
+    }));
+  }, []);
+  const endReveal = useCallback(() => setReveal(null), []);
+  const purged = useCallback(() => { setReveal(null); bumpSeal(); }, []);
   const stageRef = useRef(null);
   const phoneStage = usePhoneStage(stageRef);
   const cornerStage = isMobile && phoneStage.portrait && phoneStage.w > 0;
   const sealedArtifact = loadSealedArtifact();
+  // "view the seal": glide to the Kernel of Quintessence and pulse its frame once, so the eye lands on it.
   const revealSeal = useCallback(() => {
     bumpSeal();
-    requestAnimationFrame(() => sealRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    requestAnimationFrame(() => {
+      const el = document.getElementById('kernel-of-quintessence');
+      if (!el) return;
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+      el.classList.remove('kq-pulse');
+      void el.offsetWidth; // restart the pulse on a second press
+      el.classList.add('kq-pulse');
+    });
   }, []);
   const [params, setParams]           = useState(DEFAULT_PARAMS);
   const [activePhase, setActivePhase] = useState(null);
@@ -210,21 +286,31 @@ export default function MercuryTab({ onNavigateTab }) {
         </span>
       </div>
 
-      {/* Under the stage — controls · the Slow Noon dial · the vision statement as a caption */}
-      <div className="mt-4 grid grid-cols-1 lg:grid-cols-[320px_320px_1fr] gap-4 items-start">
-        <MercuryControls
-          activePhase={activePhase}
-          params={mergedParams}
-          onChange={handleParamsChange}
-          fps={fps}
-          particleCount={liveDensity}
-        />
-        {/* Capped at its lg track: below lg the grid is one column and the dial's SVG (w-full) would fill the screen */}
-        <div className="w-full max-w-[320px] mx-auto lg:mx-0">
+      {/* Under the stage — the altar, the controls, the Slow Noon dial, then the vision statement as a caption.
+       * DOM order is the one-column (phone/tablet) order: the altar sits above the physics sliders.
+       * lg: dial | altar, with the controls under the dial. xl: controls | dial | altar. Placement is CSS only,
+       * so a resize never remounts the altar mid-ceremony. */}
+      <div className="mt-4 grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[280px_320px_minmax(0,1fr)] gap-4">
+        {/* §B.5 — The Quintessence Altar (spec §4): the compile trigger */}
+        <div className="min-w-0 lg:col-start-2 lg:row-start-1 xl:col-start-3">
+          <QuintessenceAltar className="h-full" onDeposited={revealSeal} onPurged={purged}
+            onReveal={startReveal} unsealing={!!reveal} onNavigate={onNavigateTab} />
+        </div>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-2 xl:row-start-1">
+          <MercuryControls
+            activePhase={activePhase}
+            params={mergedParams}
+            onChange={handleParamsChange}
+            fps={fps}
+            particleCount={liveDensity}
+          />
+        </div>
+        {/* Capped at its track: below lg the grid is one column and the dial's SVG (w-full) would fill the screen */}
+        <div className="w-full max-w-[320px] mx-auto lg:mx-0 lg:col-start-1 lg:row-start-1 xl:col-start-2">
           <SlowNoonDial onOverlay={setSlowNoonOverlay} />
         </div>
         <div
-          className="font-mono text-[8px] tracking-[0.12em] leading-relaxed lg:pt-3"
+          className="font-mono text-[8px] tracking-[0.12em] leading-relaxed lg:col-start-2 lg:row-start-2 xl:col-start-1 xl:col-span-3"
           style={{
             color: 'rgba(192,192,192,0.2)',
             animation: 'hg-titleReveal 0.8s 0.25s cubic-bezier(0.16,1,0.3,1) both',
@@ -241,6 +327,16 @@ export default function MercuryTab({ onNavigateTab }) {
         </div>
       </div>
 
+      {/* The Kernel of Quintessence — one block: the compiled source and the reliquary that holds it. It prints
+       * here, right under the altar that forges it (spec §5, revised: the reliquary lives on Mercury). The
+       * uncompiled schematic stays on the kernel tab's /dev/tty0. "view the seal" lands the block (#kernel-of-quintessence)
+       * at the top of main, which already starts below the nav. */}
+      {sealedArtifact && (
+        <Unfold innerRef={reliquaryRef} animate={!!reveal} className="mt-4">
+          <ReliquaryView reveal={reveal} onRevealDone={endReveal} />
+        </Unfold>
+      )}
+
       {/* §A — Six observation instruments */}
       <InstrumentsPanel
         mercury={mercuryState}
@@ -254,21 +350,9 @@ export default function MercuryTab({ onNavigateTab }) {
         canvas={canvasState}
       />
 
-      {/* §B.5 — The Quintessence Altar (spec §4): the compile trigger */}
-      <QuintessenceAltar onDeposited={revealSeal} onNavigate={onNavigateTab} />
-
-      {/* The off-altar kernel — the bypass artifact, printed beside the ceremony
-       * it skipped. Renders nothing until the 7-tap root flips the flag. */}
+      {/* The off-altar kernel — the bypass artifact of the ceremony above.
+       * Renders nothing until the 7-tap root flips the flag. */}
       <CompiledMercuryKernel />
-
-      {/* The seal itself — the forged artifact appears here, in place, once a
-       * quintessence has been compiled (spec §5, revised: the reliquary lives on
-       * Mercury). The uncompiled schematic stays on the kernel tab's /dev/tty0. */}
-      {sealedArtifact && (
-        <div ref={sealRef} className="mt-4 border-t border-amber-900/20 pt-2">
-          <ReliquaryView />
-        </div>
-      )}
 
       {/* §D — Cosmos Registry (the fifth element's taxonomy of the whole site) */}
       <CosmosRegistry />
