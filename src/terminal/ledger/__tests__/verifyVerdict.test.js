@@ -7,7 +7,7 @@ import { canonicalJson } from '../../lib/canonicalJson.js';
 import { fromB64, toB64 } from '../../lib/bytes.js';
 import { hashVerdict, verdictBody, HASH_V } from '../verdictModel.js';
 import { signVerdict } from '../signVerdict.js';
-import { verifyVerdict } from '../verifyVerdict.js';
+import { verifyVerdict, isLegacyRecord } from '../verifyVerdict.js';
 
 const subtle = webcrypto.subtle;
 const getRandomValues = (a) => webcrypto.getRandomValues(a);
@@ -101,5 +101,27 @@ describe('verifyVerdict', () => {
     const rec = await signedRecord(vaultWith());
     const r = await verifyVerdict(rec, { loadWasm: async () => { throw new Error('x'); }, getVault: async () => vaultWith(), subtle });
     expect(r.state).toBe('wasm-unavailable');
+  });
+
+  it('a signed record with hashV deleted is forged, not legacy', async () => {
+    const vault = vaultWith();
+    const rec = await signedRecord(vault);
+    const { hashV: _drop, ...stripped } = { ...rec, input: { ...rec.input, do: 9.5 } };
+    expect((await verifyVerdict(stripped, depsFor(vault))).state).toBe('forged');
+  });
+
+  it('a signed record relabelled unsigned is forged, not unsigned', async () => {
+    const vault = vaultWith();
+    const rec = await signedRecord(vault);
+    const r = await verifyVerdict({ ...rec, signature: { state: 'unsigned', reason: 'error' } }, depsFor(vault));
+    expect(r.state).toBe('forged');
+  });
+
+  it('isLegacyRecord: only a record with no hashV, payload or signature', async () => {
+    const rec = await signedRecord(vaultWith());
+    const { hashV: _drop, ...stripped } = rec;
+    expect(isLegacyRecord({ hash: 'a'.repeat(64), status: 'REJECTED' })).toBe(true);
+    expect(isLegacyRecord(stripped)).toBe(false);
+    expect(isLegacyRecord(rec)).toBe(false);
   });
 });

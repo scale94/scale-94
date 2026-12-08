@@ -3,8 +3,8 @@
 // A record carries its own witness key, so VERIFIED proves the record is
 // unchanged since the holder of that key signed it — not who the holder is.
 // The check, in order:
-//   1. hashV < 2 → legacy (hashed before the canonical fix; never signed)
-//   2. no signature → unsigned
+//   1. a true v1 record → legacy; one that lost hashV but kept payload/signature → forged
+//   2. no signature → unsigned, unless the payload names a witness (relabelled → forged)
 //   3. no WebCrypto / no kernel → cannot verify here
 //   4. the record body re-hashes to record.hash = payload.hash, and the body
 //      equals the verdict inside the signed payload (catches edits to either)
@@ -27,14 +27,33 @@ export const VERDICT_VERIFY_LINES = Object.freeze({
   'no-webcrypto': 'CANNOT VERIFY HERE — this origin has no WebCrypto',
 });
 
+/**
+ * A true v1 record: no hashV and nothing of witness signing. A record that has
+ * lost its hashV but still carries a payload or signature was downgraded, and
+ * is checked (and fails) as a signed record instead of passing as LEGACY.
+ */
+export function isLegacyRecord(record) {
+  return !!record && !(record.hashV >= HASH_V) && record.payload == null && record.signature == null;
+}
+
+// A payload that names a witness: the record was signed, whatever its signature field now says.
+const namesWitness = (payloadString) => {
+  const p = parseVerdictPayload(payloadString);
+  return p.ok && p.payload.witness !== null;
+};
+
 export async function verifyVerdict(record, {
   loadWasm = aetherDeps().loadWasm,
   getVault = aetherDeps().getVault,
   subtle = globalThis.crypto?.subtle,
 } = {}) {
-  if (!record || !(record.hashV >= HASH_V)) return { state: 'legacy' };
+  if (!record) return { state: 'legacy' };
+  if (isLegacyRecord(record)) return { state: 'legacy' };
+  if (!(record.hashV >= HASH_V)) return { state: 'forged' };   // downgraded: hashV removed
   const signature = record.signature;
-  if (signature?.state !== 'signed' || typeof signature.sig !== 'string') return { state: 'unsigned' };
+  if (signature?.state !== 'signed' || typeof signature.sig !== 'string') {
+    return namesWitness(record.payload) ? { state: 'forged' } : { state: 'unsigned' };
+  }
   if (!subtle) return { state: 'no-webcrypto' };
 
   let wasm;

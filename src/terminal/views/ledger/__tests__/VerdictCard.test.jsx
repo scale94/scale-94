@@ -79,4 +79,11 @@ describe('VerdictCard witness', () => {
     fireEvent.click(screen.getByRole('button', { name: /verify/i }));
     await waitFor(() => expect(container.textContent).toContain('FORGED — the record does not match what its witness signed'));
   });
+
+  it('a signed record with hashV deleted still shows its witness and VERIFY, not LEGACY', () => {
+    const { hashV: _drop, ...stripped } = witnessed(SIGNED);
+    const { container } = render(<VerdictCard verdict={stripped} onExport={() => {}} verify={vi.fn()} />);
+    expect(container.textContent).not.toContain('LEGACY');
+    expect(screen.getByRole('button', { name: /verify/i })).toBeTruthy();
+  });
 });

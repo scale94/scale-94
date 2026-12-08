@@ -1,12 +1,11 @@
 import { WITNESS_LABEL, WITNESS_SIGN_LINES } from './verdictPayload';
-import { VERDICT_VERIFY_LINES } from './verifyVerdict';
+import { VERDICT_VERIFY_LINES, isLegacyRecord } from './verifyVerdict';
 import { formatFingerprint } from '../lib/identityVault';
-import { HASH_V } from './verdictModel';
 
 // The witness as every export states it (spec §4): signed → label + key
 // fingerprint (+ the exact signed payload in JSON-LD); otherwise the line saying why not.
 function witnessOf(verdict) {
-  if (!(verdict.hashV >= HASH_V)) return { signed: false, line: VERDICT_VERIFY_LINES.legacy };
+  if (isLegacyRecord(verdict)) return { signed: false, line: VERDICT_VERIFY_LINES.legacy };
   const sig = verdict.signature;
   if (sig?.state === 'signed') return { signed: true, fp: sig.fp, sig: sig.sig };
   return { signed: false, line: WITNESS_SIGN_LINES[sig?.reason] ?? WITNESS_SIGN_LINES.error };

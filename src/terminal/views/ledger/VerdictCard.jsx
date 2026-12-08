@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { PARAM_RANGES, HASH_V } from '../../ledger/verdictModel';
+import { PARAM_RANGES } from '../../ledger/verdictModel';
 import { paramSeverity, discreteSeverity } from './severityEngine';
 import { isUnlocatedRecord, UNLOCATED_LABEL } from '../../ledger/coordinates';
 import { WITNESS_LABEL, WITNESS_SIGN_LINES } from '../../ledger/verdictPayload';
-import { verifyVerdict, VERDICT_VERIFY_LINES } from '../../ledger/verifyVerdict';
+import { verifyVerdict, isLegacyRecord, VERDICT_VERIFY_LINES } from '../../ledger/verifyVerdict';
 import { formatFingerprint, VOLATILE_LABEL } from '../../lib/identityVault';
 
 // The River Sovereign rules; the visitor's key signs as Witness (spec §4).
@@ -12,7 +12,7 @@ const shortFp = (fp) => `${formatFingerprint(fp).split(' ').slice(0, 4).join(' '
 
 function WitnessBlock({ verdict, verify }) {
   const [result, setResult] = useState(null);   // null | 'pending' | { state, yours }
-  if (!(verdict.hashV >= HASH_V)) {
+  if (isLegacyRecord(verdict)) {
     return <div className="font-mono text-[10px] text-zinc-600 mb-3">{VERDICT_VERIFY_LINES.legacy}</div>;
   }
   const sig = verdict.signature;
