@@ -580,8 +580,9 @@ describe('LedgerOcean river stage', () => {
     const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter((r) => r && r.id === 'preset:germany');
     expect(rivers).toHaveLength(1);
     const n = rivers.length * PARTICLES_PER_RIVER;
-    expect(pointDraws()).toHaveLength(paints());                 // one parcel draw per composite
-    expect(pointDraws().at(-1)).toEqual(['drawArrays', rec.gl.POINTS, 0, n]);
+    const parcelDraws = pointDraws().filter((e) => e[3] === n);
+    expect(parcelDraws).toHaveLength(paints());                  // one parcel draw per composite (plus the mouth bloom)
+    expect(parcelDraws.at(-1)).toEqual(['drawArrays', rec.gl.POINTS, 0, n]);
     // Constant 9 d/s: each river's accumulated phase is D / max(T, MIN_CYCLE_S × 9).
     const D = disp.at(-1);
     expect(D).toBeGreaterThan(0);
@@ -591,8 +592,8 @@ describe('LedgerOcean river stage', () => {
       return u - Math.floor(u);
     }), expected);
     const got = particleUploads().at(-1)[2];
-    expect(got).toHaveLength(expected.length);
-    got.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 5));
+    expect(got).toHaveLength(expected.length + FLOATS_PER_PARTICLE);   // + the mouth bloom vertex
+    expected.forEach((v, i) => expect(got[i]).toBeCloseTo(v, 5));
     // Sprite = visible diameter (css px × canvas/css = 1 in jsdom) + 1 device px AA margin each side.
     expect(rec.log).toContainEqual(['uniform1f', expect.stringMatching(/:uSize$/), PARTICLE_PX * 1 + 2]);
   });
@@ -630,6 +631,35 @@ describe('LedgerOcean river stage', () => {
     expect(on.every((v) => v === 0)).toBe(true);
   });
 
+  it('blooms at the mouth of the lit vein once per frame, sized 6–22 px, and not at rest', () => {
+    const blooms = () => pointDraws().filter((e) => e[3] === 1);
+    const m = mountLive(<LedgerOcean width={1024} height={512} />);
+    m.frames(3);
+    expect(blooms()).toHaveLength(0);
+    m.rerender(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    const before = paints();
+    m.frames(4);
+    expect(blooms().length).toBeGreaterThanOrEqual(paints() - before);
+    const sizes = rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uSize$/.test(String(loc))).map((e) => e[2] - 2);
+    const bloomSizes = sizes.filter((v) => v !== PARTICLE_PX);
+    expect(bloomSizes.length).toBeGreaterThan(0);
+    bloomSizes.forEach((v) => { expect(v).toBeGreaterThanOrEqual(6); expect(v).toBeLessThanOrEqual(22); });
+    // The bloom sits on the Danube's last course point.
+    const danube = getOceanWorld().sources.map((x) => prepareRiver(x)).find((r) => r && r.id === 'preset:danube');
+    const mouth = danube.course.at(-1);
+    const v = particleUploads().at(-1)[2];
+    const at = (blooms().at(-1)[2]) * FLOATS_PER_PARTICLE;
+    expect(v[at]).toBeCloseTo(mouth[0] / 180, 5);
+    expect(v[at + 1]).toBeCloseTo(mouth[1] / 90, 5);
+  });
+
+  it('draws no mouth bloom under reduced motion', () => {
+    reduceMotion();
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(WARM_FRAMES + 2);
+    expect(pointDraws().filter((e) => e[3] === 1)).toHaveLength(0);
+  });
+
   it('glides between sim steps: parcels move every frame on wall time with no step taken', () => {
     const sim = [];
     const disp = [];
@@ -647,7 +677,7 @@ describe('LedgerOcean river stage', () => {
     const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter((r) => r && r.id === 'preset:danube');
     const expected = new Float32Array(rivers.length * PARTICLES_PER_RIVER * FLOATS_PER_PARTICLE);
     fillParticles(rivers, rivers.map((r) => disp.at(-1) / Math.max(r.travelDays, MIN_CYCLE_S * 1)), expected);
-    ups[9][2].forEach((v, i) => expect(v).toBeCloseTo(expected[i], 5));
+    expected.forEach((v, i) => expect(ups[9][2][i]).toBeCloseTo(v, 5));
   });
 
   it('runs the ocean without parcels when the particle program fails to build', () => {

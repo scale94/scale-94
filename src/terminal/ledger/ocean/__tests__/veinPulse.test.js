@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PULSE, wavelengthPx, pulseAt, crestOffset, mouthPhase, mouthEnvelope, mouthGain,
+  bloomAt,
 } from '../veinPulse';
 
 describe('vein pulse maths', () => {
@@ -34,5 +35,22 @@ describe('vein pulse maths', () => {
     for (let i = 0; i < 1000; i++) { const g = mouthGain((i + 0.5) / 1000); sum += g; min = Math.min(min, g); }
     expect(sum / 1000).toBeCloseTo(1, 3);
     expect(min).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('bloomAt', () => {
+  it('is full at the crest arrival, faint by half a cycle, and fades monotonically', () => {
+    expect(bloomAt(0)).toEqual({ sizePx: 22, alpha: 1 });
+    const half = bloomAt(0.5);
+    expect(half.sizePx).toBeGreaterThan(6);
+    expect(half.sizePx).toBeLessThan(22);
+    expect(half.alpha).toBeLessThan(0.2);
+    let prev = bloomAt(0);
+    for (let p = 0.05; p < 1; p += 0.05) {
+      const b = bloomAt(p);
+      expect(b.sizePx).toBeLessThanOrEqual(prev.sizePx);
+      expect(b.alpha).toBeLessThanOrEqual(prev.alpha);
+      prev = b;
+    }
   });
 });

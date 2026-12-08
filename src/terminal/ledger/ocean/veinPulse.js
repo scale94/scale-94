@@ -46,3 +46,10 @@ const MEAN_ENVELOPE = (1 - Math.exp(-MOUTH.envelope)) / MOUTH.envelope;
 export function mouthGain(phase) {
   return 1 + MOUTH.gainAmp * (mouthEnvelope(phase) - MEAN_ENVELOPE);
 }
+
+/** The mouth bloom at a mouth phase: full size and opacity as a crest arrives, decaying with the envelope. */
+export function bloomAt(phase) {
+  const env = mouthEnvelope(phase);
+  const [lo, hi] = MOUTH.bloomPx;
+  return { sizePx: lo + (hi - lo) * env, alpha: env };
+}

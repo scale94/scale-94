@@ -28,10 +28,11 @@ import { createOceanGpu } from '../../../ledger/ocean/gpu/oceanGpu';
 import { createParticleLayer } from '../../../ledger/ocean/gpu/particleLayer';
 import { createVeinLayer } from '../../../ledger/ocean/gpu/veinLayer';
 import { buildVeins, nearestVein } from '../../../ledger/ocean/veinGeometry';
-import { PULSE, PULSE_VETO, crestOffset } from '../../../ledger/ocean/veinPulse';
+import { PULSE, PULSE_VETO, crestOffset, mouthPhase, bloomAt } from '../../../ledger/ocean/veinPulse';
 import { veinStates } from './activeVein';
+import { riverState } from '../../../ledger/ocean/kinetics';
 import {
-  prepareRiver, fillParticles, advanceParcelPhase, writeFlare, GHOST_ALPHA, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE,
+  prepareRiver, fillParticles, advanceParcelPhase, writeFlare, particleColor, GHOST_ALPHA, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE,
 } from '../../../ledger/ocean/riverStage';
 import { packSources, packSourceRows, sourceRowBands } from '../../../ledger/ocean/gpu/gpuData';
 import { verdictSources, buildSource, ghostSourceSpec } from '../../../ledger/ocean/sources';
@@ -86,6 +87,16 @@ function activeRiversOf(all, activeId) {
   if (!byId) { byId = new Map(); activeRiversCache.set(all, byId); }
   if (!byId.has(activeId)) byId.set(activeId, all.filter((r) => r.id === activeId));
   return byId.get(activeId);
+}
+
+function writeBloom({ lon, lat, rgb, alpha }, out, index) {
+  const o = index * FLOATS_PER_PARTICLE;
+  out[o] = lon / 180;
+  out[o + 1] = lat / 90;
+  out[o + 2] = rgb[0];
+  out[o + 3] = rgb[1];
+  out[o + 4] = rgb[2];
+  out[o + 5] = alpha;
 }
 
 export default function LedgerOcean({
@@ -185,8 +196,8 @@ export default function LedgerOcean({
     const rivers = sources.map((s) => prepareRiver(s));
     if (ghostSource) rivers.push(prepareRiver(ghostSource, { alpha: GHOST_ALPHA }));
     const drawn = rivers.filter(Boolean);
-    // + 1 vertex: the seal flare's slot, written after the parcels (writeFlare).
-    return { rivers: drawn, buf: new Float32Array((drawn.length * PARTICLES_PER_RIVER + 1) * FLOATS_PER_PARTICLE) };
+    // + 2 vertices: the seal flare's slot (writeFlare) and the mouth bloom's, after the parcels.
+    return { rivers: drawn, buf: new Float32Array((drawn.length * PARTICLES_PER_RIVER + 2) * FLOATS_PER_PARTICLE) };
   }, [sources, ghostSource]);
   const riverBufRef = useRef(riverBuf);
   riverBufRef.current = riverBuf;
@@ -269,6 +280,19 @@ export default function LedgerOcean({
   // its wall-time remainder, slowed to ≥ MIN_CYCLE_S per course), re-filled
   // whenever it moves or the river set changes; while a flare runs, every
   // frame, with the flare as one extra vertex after them.
+  // The lit vein's bloom at `now`, from its built range (crest phase at the mouth).
+  const bloomFor = (river, now) => {
+    const rg = veinBuiltRef.current.built?.ranges.find((x) => x.id === river.id);
+    if (!rg) return null;
+    const veto = activeRef.current.tone === 'veto';
+    const hz = veto ? PULSE_VETO.hz : PULSE.hz;
+    const { sizePx, alpha } = bloomAt(mouthPhase(now / 1000, hz, rg.coursePx, rg.lambdaPx));
+    const col = particleColor(riverState(river.kernel, river.travelDays, river.hyd), river.sat, 1, new Float32Array(4), 0);
+    const rgb = veto ? col.slice(0, 3).map((c, i) => c + (PULSE_VETO.tint[i] - c) * PULSE_VETO.tintMix) : col.slice(0, 3);
+    const [lon, lat] = river.course[river.course.length - 1];
+    return { lon, lat, rgb, alpha: alpha * (river.alpha ?? 1), sizePx };
+  };
+
   const drawParticles = (gl, now) => {
     // The flare's timing runs even with nothing to draw it on (a restore that
     // failed to rebuild the particle layer or the sim), so a pending seal
@@ -300,17 +324,24 @@ export default function LedgerOcean({
     if (dD > 0) {
       for (const r of rivers) phases.set(r.id, advanceParcelPhase(phases.get(r.id) ?? 0, dD, r.travelDays, dpsRef.current));
     }
-    const fill = fillRef.current;
-    if (frac !== null || dD > 0 || rivers !== fill.rivers || fill.activeId !== activeId) {
-      const n = fillParticles(rivers, rivers.map((r) => phases.get(r.id) ?? 0), buf);
-      if (frac !== null) writeFlare(flare.river, frac, buf, n);
-      layer.upload(buf, n + (frac !== null ? 1 : 0));
-      fillRef.current = { rivers, n, activeId };
-    }
     const scale = gl.canvas.width / Math.max(1, sizeRef.current.width);
     drawVeins(gl, now);
+    // Mouth bloom (spec §2.3): as each carrier crest reaches the sea, a soft
+    // point at the river's last course point, swelling and fading on the
+    // wall clock. Not under reduced motion.
+    const bloom = !rmRef.current && rivers.length === 1 ? bloomFor(rivers[0], now) : null;
+    const fill = fillRef.current;
+    if (frac !== null || bloom || dD > 0 || rivers !== fill.rivers || fill.activeId !== activeId) {
+      const n = fillParticles(rivers, rivers.map((r) => phases.get(r.id) ?? 0), buf);
+      let extra = n;
+      if (frac !== null) writeFlare(flare.river, frac, buf, extra++);
+      if (bloom) writeBloom(bloom, buf, extra++);
+      layer.upload(buf, extra);
+      fillRef.current = { rivers, n, activeId };
+    }
     layer.draw(0, fillRef.current.n, PARTICLE_PX * scale);
     if (frac !== null) layer.draw(fillRef.current.n, 1, FLARE_PX * scale);
+    if (bloom) layer.draw(fillRef.current.n + (frac !== null ? 1 : 0), 1, bloom.sizePx * scale);
   };
 
   const draw = (host, { now, dt, tsec, hidden, reducedMotion: rm }) => {
