@@ -1,7 +1,7 @@
 // Verdict Store — IndexedDB-backed local archive
 // Append-only. No deletion. No mutation. Immutability is structural.
 
-import { hashVerdict } from './verdictModel';
+import { buildVerdictRecord } from './verdictRecord';
 
 const DB_NAME = 'scale94-ledger';
 const DB_VERSION = 1;
@@ -24,9 +24,9 @@ function openDB() {
   });
 }
 
-export async function storeVerdict(verdict) {
-  const hash = await hashVerdict(verdict);
-  const record = { ...verdict, hash };
+// The record is hashed (hashV 2) and witness-signed before it is written.
+export async function storeVerdict(verdict, opts) {
+  const record = await buildVerdictRecord(verdict, opts);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
