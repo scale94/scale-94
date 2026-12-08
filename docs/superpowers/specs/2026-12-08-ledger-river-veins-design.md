@@ -1,6 +1,6 @@
 # /LEDGER river veins — design
 
-Date: 2026-12-08 · Status: draft for author review · Builds on
+Date: 2026-12-08 · Status: APPROVED by the author 2026-12-08 · Builds on
 `2026-09-29-ledger-ocean-advection-design.md` and
 `2026-09-30-ledger-river-catalog-catchments-design.md`.
 
@@ -83,6 +83,7 @@ River Sovereign signs with a real key.
   labelled MODELLED**; measured stations are anchors on top.
 - 2026-12-08: approach **C**.
 - 2026-12-08: verdicts are signed with the **visitor's own key** (§4).
+- 2026-12-08: visitor = Witness / Notary; label "Ledger fletch · TESSERACT ML-DSA-65"; doc APPROVED.
 
 ## 1. Data
 
@@ -245,17 +246,24 @@ payload, signature: { state, sig, pk, fp } }`.
   nothing is rewritten (store is append-only).
 - VerdictCard: fingerprint, VERIFY button (re-hash + `mldsa65_verify`).
   Exports (JSON-LD, PDF, embed) carry payload + signature + pk.
-- Label: "TESSERACT · ML-DSA-65" — `tesseract_vault.rs` is credited, but its
-  demo ML-DSA-87 is not the signer.
+- Label: "Ledger fletch · TESSERACT ML-DSA-65" — `tesseract_vault.rs` is
+  credited, but its demo ML-DSA-87 is not the signer.
 
 ### Who holds the signing key — RULED 2026-12-08: the visitor's own key
 
 The verdict is signed with the visitor's identityVault ML-DSA-65 key — the
 same per-visitor identity /SCENT and the cryptography IdentityPanel use. No
-server, no Sovereign secret, nothing leaves the browser. The River Sovereign
-issues the ruling; the visitor's key attests that this ruling, on these
-readings, was recorded by them. Card copy says so plainly (e.g. "RECORDED BY
-<fingerprint>"), never implies the Sovereign itself signed.
+server, no Sovereign secret, nothing leaves the browser.
+
+Framing (author, 2026-12-08): **the River Sovereign issues the ruling; the
+visitor's key signs as the Witness / Notary.** Tracing a polluted vein and
+triggering a veto is a cryptographic attestation that you saw the ledger —
+nobody looks away anonymously. Card and export label: **"Ledger fletch ·
+TESSERACT ML-DSA-65"** (author's wordplay on *fletschen*, pollution baring its
+teeth — keep the spelling). Card copy names the witness by fingerprint
+(e.g. "WITNESSED BY <fingerprint>") and never implies the Sovereign signed.
+Precision note: the witness is pseudonymous (a persistent fingerprint, not a
+name); copy must not claim real-world identity.
 
 Design call: signing uses `getOrCreateIdentity()` (as `sealAccordForSpine`
 does), so a first-time visitor's first verdict creates their identity rather
