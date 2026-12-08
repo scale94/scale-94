@@ -1,5 +1,6 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { VOLATILE_LABEL } from '../../../lib/identityVault';
 import VerdictCard from '../VerdictCard';
 
 afterEach(cleanup);
@@ -28,5 +29,54 @@ describe('VerdictCard coordinates', () => {
     const near = render(<VerdictCard verdict={verdict({ lat: 0.5, lon: 0 })} onExport={() => {}} />);
     expect(near.container.textContent).toContain('0.5000, 0.0000');
     expect(near.container.textContent).not.toContain('UNLOCATED');
+  });
+});
+
+const FP = '0123456789abcdef0123456789abcdef';
+const witnessed = (signature) => ({
+  ...verdict({ lat: 45.2, lon: 29.7 }), hashV: 2, payload: '{}', signature,
+});
+const SIGNED = { state: 'signed', alg: 'ML-DSA-65', sig: 'c2ln', fp: FP, volatile: false };
+
+describe('VerdictCard witness', () => {
+  it('names the witness by fingerprint under the exact label', () => {
+    const { container } = render(<VerdictCard verdict={witnessed(SIGNED)} onExport={() => {}} verify={vi.fn()} />);
+    expect(container.textContent).toContain('Ledger fletch · TESSERACT ML-DSA-65');
+    expect(container.textContent).toContain('WITNESSED BY 0123 4567 89ab cdef…');
+    expect(container.textContent).not.toContain(VOLATILE_LABEL);
+  });
+
+  it('says when the witness key is volatile', () => {
+    const { container } = render(<VerdictCard verdict={witnessed({ ...SIGNED, volatile: true })} onExport={() => {}} verify={vi.fn()} />);
+    expect(container.textContent).toContain(VOLATILE_LABEL);
+  });
+
+  it('shows why a hashV 2 verdict is unsigned', () => {
+    const { container } = render(<VerdictCard verdict={witnessed({ state: 'unsigned', reason: 'wasm-unavailable' })} onExport={() => {}} verify={vi.fn()} />);
+    expect(container.textContent).toContain('UNSIGNED — the kernel did not load');
+  });
+
+  it('a legacy verdict shows the legacy line and no VERIFY button', () => {
+    const { container } = render(<VerdictCard verdict={verdict({ lat: 45.2, lon: 29.7 })} onExport={() => {}} verify={vi.fn()} />);
+    expect(container.textContent).toContain('LEGACY — recorded before witness signing');
+    expect(screen.queryByRole('button', { name: /verify/i })).toBeNull();
+  });
+
+  it('VERIFY runs once and shows the verified line, marked yours', async () => {
+    const verify = vi.fn(async () => ({ state: 'verified', fp: FP, yours: true }));
+    const rec = witnessed(SIGNED);
+    const { container } = render(<VerdictCard verdict={rec} onExport={() => {}} verify={verify} />);
+    fireEvent.click(screen.getByRole('button', { name: /verify/i }));
+    await waitFor(() => expect(container.textContent).toContain('VERIFIED — unchanged since this witness key signed it'));
+    expect(container.textContent).toContain(' · YOURS');
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(verify).toHaveBeenCalledWith(rec);
+  });
+
+  it('VERIFY shows a forged result', async () => {
+    const verify = vi.fn(async () => ({ state: 'forged' }));
+    const { container } = render(<VerdictCard verdict={witnessed(SIGNED)} onExport={() => {}} verify={verify} />);
+    fireEvent.click(screen.getByRole('button', { name: /verify/i }));
+    await waitFor(() => expect(container.textContent).toContain('FORGED — the record does not match what its witness signed'));
   });
 });

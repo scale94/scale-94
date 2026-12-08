@@ -1,7 +1,56 @@
 import { useState } from 'react';
-import { PARAM_RANGES } from '../../ledger/verdictModel';
+import { PARAM_RANGES, HASH_V } from '../../ledger/verdictModel';
 import { paramSeverity, discreteSeverity } from './severityEngine';
 import { isUnlocatedRecord, UNLOCATED_LABEL } from '../../ledger/coordinates';
+import { WITNESS_LABEL, WITNESS_SIGN_LINES } from '../../ledger/verdictPayload';
+import { verifyVerdict, VERDICT_VERIFY_LINES } from '../../ledger/verifyVerdict';
+import { formatFingerprint, VOLATILE_LABEL } from '../../lib/identityVault';
+
+// The River Sovereign rules; the visitor's key signs as Witness (spec §4).
+// The witness is named by key fingerprint only: a signature names a key, not a person.
+const shortFp = (fp) => `${formatFingerprint(fp).split(' ').slice(0, 4).join(' ')}…`;
+
+function WitnessBlock({ verdict, verify }) {
+  const [result, setResult] = useState(null);   // null | 'pending' | { state, yours }
+  if (!(verdict.hashV >= HASH_V)) {
+    return <div className="font-mono text-[10px] text-zinc-600 mb-3">{VERDICT_VERIFY_LINES.legacy}</div>;
+  }
+  const sig = verdict.signature;
+  const signed = sig?.state === 'signed';
+  const onVerify = async () => {
+    setResult('pending');
+    let r;
+    try { r = await verify(verdict); } catch (_) { r = { state: 'forged' }; }
+    setResult(r);
+  };
+  return (
+    <div className="font-mono text-[10px] text-zinc-500 mb-3 space-y-0.5" data-witness={signed ? 'signed' : 'unsigned'}>
+      {signed ? (
+        <>
+          <div className="text-teal-600 tracking-wider">{WITNESS_LABEL}</div>
+          <div>WITNESSED BY {shortFp(sig.fp)}</div>
+          {sig.volatile && <div className="text-amber-500/80">{VOLATILE_LABEL}</div>}
+        </>
+      ) : (
+        <div className="text-zinc-600">{WITNESS_SIGN_LINES[sig?.reason] ?? WITNESS_SIGN_LINES.error}</div>
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onVerify}
+          disabled={result === 'pending'}
+          className="text-[9px] font-mono text-teal-600 hover:text-teal-400 uppercase tracking-widest border border-teal-900/30 px-2 py-0.5 rounded-sm transition-colors"
+        >VERIFY</button>
+        {result === 'pending' && <span>VERIFYING…</span>}
+        {result && result !== 'pending' && (
+          <span className={result.state === 'verified' ? 'text-teal-400' : result.state === 'forged' ? 'text-red-400' : 'text-zinc-500'}>
+            {VERDICT_VERIFY_LINES[result.state] ?? VERDICT_VERIFY_LINES.forged}{result.yours ? ' · YOURS' : ''}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const STATUS_COLORS = {
   APPROVED:       { text: 'text-green-400', border: 'border-green-800/30', glow: 'shadow-[0_0_12px_rgba(34,197,94,0.1)]' },
@@ -47,7 +96,7 @@ const SEV_DOT_COLORS = {
   critical: '#ef4444',
 };
 
-export default function VerdictCard({ verdict, onExport }) {
+export default function VerdictCard({ verdict, onExport, verify = verifyVerdict }) {
   const [expanded, setExpanded] = useState(false);
   const colors = STATUS_COLORS[verdict.status] || STATUS_COLORS.UNKNOWN;
   const borderCfg = STATUS_BORDER[verdict.status] || STATUS_BORDER.UNKNOWN;
@@ -112,6 +161,7 @@ export default function VerdictCard({ verdict, onExport }) {
       <div className="font-mono text-[10px] text-zinc-600 mb-3">
         <span className="text-teal-700">hash:</span> {verdict.hash?.slice(0, 12)}...{verdict.hash?.slice(-8)}
       </div>
+      <WitnessBlock verdict={verdict} verify={verify} />
 
       {/* Module status indicators */}
       {verdict.audit?.modules?.length > 0 && (
