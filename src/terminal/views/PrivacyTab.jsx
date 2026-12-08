@@ -2,70 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Lock, Shield, Eye, Database, ShieldAlert, AlertTriangle, CheckCircle, XCircle, Activity } from 'lucide-react';
 import { getPanopticonState, subscribePanopticon } from '../lib/panopticon';
 import { getLastAssessment, subscribeSovereignty, REDACTION_MAP } from '../lib/sovereignty';
-
-// ── Threat vector data — mirrors the surveillance kernel's worldview ──────────
-const VECTORS = [
-  {
-    id:       'VERCEL_ANALYTICS',
-    label:    'Vercel Analytics',
-    category: 'behavioral_telemetry',
-    sev:      2,
-    status:   'ACTIVE',
-    actor:    'Vercel Inc.',
-    detail:   'Aggregate page-view counts and referrer data. No user fingerprinting or cross-site tracking. Standard SaaS infrastructure telemetry — not under operator control.',
-    scope:    'INFRASTRUCTURE_LAYER',
-  },
-  {
-    id:       'SERVER_LOG_RETENTION',
-    label:    'Server Log Collection',
-    category: 'traffic_retention',
-    sev:      2,
-    status:   'ACTIVE',
-    actor:    'Vercel Inc.',
-    detail:   'IP address and User-Agent strings logged at the edge per request. Retained by infrastructure provider for DDoS mitigation and system integrity. Operator has no direct access.',
-    scope:    'EDGE_NODE',
-  },
-  {
-    id:       'COOKIE_STATUS',
-    label:    'Cookie / localStorage Tracking',
-    category: 'behavioral_tracking',
-    sev:      0,
-    status:   'NULL',
-    actor:    'scale-9.4',
-    detail:   'Zero cookies set. No localStorage behavioral tracking. Session history is ephemeral — cleared on tab close or refresh. No persistent client-side identity constructed. IndexedDB stores anonymous sphere simulation memory (node positions, phase state) between visits — no identity data is captured or linked across sessions. localStorage keeps the clouds launched on /SOL (launch time, energy, spin direction, hand or star, whether the landing was seen) on this device until they land, then a log of the last 32 landings — never sent anywhere; clearing site data erases them.',
-    scope:    'CLIENT_ENCLAVE',
-  },
-  {
-    id:       'LOCAL_EXECUTION',
-    label:    'Terminal Command Processing',
-    category: 'local_execution',
-    sev:      0,
-    status:   'CONTAINED',
-    actor:    'Browser Sandbox',
-    detail:   'All terminal input is processed locally within the browser\'s JS sandbox. Commands do not transit to any operator server. WASM kernels execute in a memory-isolated context.',
-    scope:    'CLIENT_ENCLAVE',
-  },
-  {
-    id:       'CLASSIFIED_CHALLENGE',
-    label:    'Classified Enclave Auth',
-    category: 'ephemeral_session',
-    sev:      1,
-    status:   'EPHEMERAL',
-    actor:    'scale-9.4 API',
-    detail:   'The /cryptography flow issues a short-lived HMAC-signed session token (60s TTL). No user identity is stored. No payload data is logged server-side. Token is discarded after verification.',
-    scope:    'API_LAYER',
-  },
-  {
-    id:       'EXTERNAL_LINK_EXPOSURE',
-    label:    'External Link Egress',
-    category: 'third_party_handoff',
-    sev:      2,
-    status:   'USER_INITIATED',
-    actor:    'GitHub / Bluesky / Third Parties',
-    detail:   'Navigating external links (GitHub, Bluesky) hands off your session to third-party jurisdictions. Each platform operates under its own data collection regime — outside this operator\'s scope.',
-    scope:    'PERIMETER',
-  },
-];
+import { VECTORS } from './privacyVectors';
 
 const SEV_MAP = {
   0: { border: 'border-green-500/40',  bg: 'bg-green-950/10',   text: 'text-green-400',  badge: 'bg-green-900/20 text-green-300 border border-green-700/20',   label: 'CLEAR',    icon: CheckCircle  },
