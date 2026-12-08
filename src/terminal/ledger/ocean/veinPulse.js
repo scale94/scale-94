@@ -1,0 +1,48 @@
+// veinPulse.js — the active vein's downstream carrier (river veins spec §2.2,
+// §2.3). Pure. Colour along a vein is the exact kinetics; only luminance moves.
+// The carrier is a DISPLAY layer on wall time (HUD: PULSE SPEED DISPLAY ONLY):
+// it never changes the 6 s parcel ruling (riverStage MIN_CYCLE_S).
+//
+// Shape: a crest with a bright head and an exponential tail trailing upstream,
+// so direction reads at a glance. x ∈ [0,1) is the distance behind the crest as
+// a fraction of the wavelength. The GLSL twin lives in gpu/veinShaders.js.
+// Starting values; tuned by eye with the author at the look gate.
+
+export const PULSE = Object.freeze({
+  hz: 1.6, amp: 0.85, base: 0.35, tail: 6,
+  lambdaFrac: 0.25, lambdaMinPx: 18, lambdaMaxPx: 48,
+});
+export const PULSE_VETO = Object.freeze({ hz: 2.4, amp: 1.0, base: 0.45, tint: [1, 0.09, 0.2], tintMix: 0.6 });
+export const MOUTH = Object.freeze({ envelope: 4, gainAmp: 0.6, bloomPx: [6, 22] });
+
+const fract = (x) => x - Math.floor(x);
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export function wavelengthPx(coursePx) {
+  return Math.min(PULSE.lambdaMaxPx, Math.max(PULSE.lambdaMinPx, coursePx * PULSE.lambdaFrac));
+}
+
+export function pulseAt(x, aaFrac, tail = PULSE.tail) {
+  return smoothstep(0, aaFrac, x) * Math.exp(-tail * x);
+}
+
+/** Carrier phase on wall seconds; the shader's x = fract(crestOffset − sPx/λ). */
+export function crestOffset(tSec, hz) {
+  return fract(hz * tSec);
+}
+
+/** 0 when a crest reaches the mouth, rising to 1 just before the next. */
+export function mouthPhase(tSec, hz, coursePx, lambdaPx) {
+  return fract(hz * tSec - coursePx / lambdaPx);
+}
+
+export function mouthEnvelope(phase) {
+  return Math.exp(-MOUTH.envelope * phase);
+}
+
+const MEAN_ENVELOPE = (1 - Math.exp(-MOUTH.envelope)) / MOUTH.envelope;
+
+/** Source gain for the active river: mean 1 over a cycle (load conserved), never negative. */
+export function mouthGain(phase) {
+  return 1 + MOUTH.gainAmp * (mouthEnvelope(phase) - MEAN_ENVELOPE);
+}
