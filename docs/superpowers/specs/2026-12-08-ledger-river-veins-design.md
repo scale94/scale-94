@@ -82,6 +82,7 @@ River Sovereign signs with a real key.
 - 2026-12-08: downstream profiles are **modelled from curated point sources and
   labelled MODELLED**; measured stations are anchors on top.
 - 2026-12-08: approach **C**.
+- 2026-12-08: verdicts are signed with the **visitor's own key** (§4).
 
 ## 1. Data
 
@@ -238,7 +239,7 @@ payload, signature: { state, sig, pk, fp } }`.
 
 - All verdicts are signed (builder/design call, see below); REJECTED and
   EMERGENCY_VETO get the visible ceremony.
-- No identity / wasm unavailable → stored as UNSIGNED with a reason, never
+- Wasm unavailable / vault failure → stored as UNSIGNED with a reason, never
   blocks the verdict (same contract as signDossier).
 - Old records keep their old hash (keyPath) and show `hashV: 1 · UNSIGNED`;
   nothing is rewritten (store is append-only).
@@ -247,13 +248,19 @@ payload, signature: { state, sig, pk, fp } }`.
 - Label: "TESSERACT · ML-DSA-65" — `tesseract_vault.rs` is credited, but its
   demo ML-DSA-87 is not the signer.
 
-### OPEN — who holds the signing key
+### Who holds the signing key — RULED 2026-12-08: the visitor's own key
 
-The identityVault key is the *visitor's*: the verdict would be signed by
-whoever ran the audit, not by the River Sovereign. A single Sovereign key
-cannot live in the browser (anyone could extract it); it would need a server
-function holding the secret, which also means sending each verdict to the
-server. Author to decide before plan 1.
+The verdict is signed with the visitor's identityVault ML-DSA-65 key — the
+same per-visitor identity /SCENT and the cryptography IdentityPanel use. No
+server, no Sovereign secret, nothing leaves the browser. The River Sovereign
+issues the ruling; the visitor's key attests that this ruling, on these
+readings, was recorded by them. Card copy says so plainly (e.g. "RECORDED BY
+<fingerprint>"), never implies the Sovereign itself signed.
+
+Design call: signing uses `getOrCreateIdentity()` (as `sealAccordForSpine`
+does), so a first-time visitor's first verdict creates their identity rather
+than landing UNSIGNED. Volatile identities (no IndexedDB) sign but the card
+shows VOLATILE_LABEL.
 
 ## Delivery order (separate plans, one at a time)
 
