@@ -1,3 +1,5 @@
+import { canonicalJson } from '../lib/canonicalJson.js';
+
 const REQUIRED_FIELDS = ['temp', 'do', 'bod', 'dt', 'epi', 'nitrate', 'flow'];
 const VALID_DEPENDENCIES = ['sovereign', 'external', 'attested'];
 
@@ -151,9 +153,34 @@ export function createVerdict(input, kernelOutput, kernelId) {
   };
 }
 
+// hashV 2 (2026-12-08): canonical JSON, keys sorted at every depth. The v1 hash
+// passed Object.keys(verdict) as the JSON.stringify replacer, which filters keys
+// at every depth, so coordinates/input/audit hashed as {}. v1 records keep their
+// old hash (the store is append-only); only new records carry hashV 2.
+export const HASH_V = 2;
+
+const RECORD_ONLY = ['hash', 'hashV', 'payload', 'signature'];
+
+const finiteOrNull = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (Array.isArray(v)) return v.map(finiteOrNull);
+  if (v && typeof v === 'object') {
+    const out = {};
+    for (const k of Object.keys(v)) out[k] = finiteOrNull(v[k]);
+    return out;
+  }
+  return v;
+};
+
+/** The hashed and signed part of a verdict record: no record-only keys, non-finite numbers → null. */
+export function verdictBody(record) {
+  const body = {};
+  for (const k of Object.keys(record ?? {})) if (!RECORD_ONLY.includes(k)) body[k] = record[k];
+  return finiteOrNull(body);
+}
+
 export async function hashVerdict(verdict) {
-  const canonical = JSON.stringify(verdict, Object.keys(verdict).sort());
-  const encoded = new TextEncoder().encode(canonical);
+  const encoded = new TextEncoder().encode(canonicalJson(verdictBody(verdict)));
   const buffer = await crypto.subtle.digest('SHA-256', encoded);
   return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
 }

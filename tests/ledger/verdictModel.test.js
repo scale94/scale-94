@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createVerdict, hashVerdict, validateSubmission, parseKernelOutput } from '../../src/terminal/ledger/verdictModel';
+import { createVerdict, hashVerdict, validateSubmission, parseKernelOutput, HASH_V } from '../../src/terminal/ledger/verdictModel';
 
 describe('validateSubmission', () => {
   it('accepts valid input', () => {
@@ -68,6 +68,36 @@ describe('hashVerdict', () => {
     const h2 = await hashVerdict(verdict);
     expect(h1).toBe(h2);
   });
+
+  it('binds nested readings: changing input.do changes the hash', async () => {
+    const a = { status: 'REJECTED', coordinates: { lat: 45, lon: 29 }, input: { do: 3 } };
+    const b = { ...a, input: { do: 9 } };
+    expect(await hashVerdict(a)).not.toBe(await hashVerdict(b));
+  });
+
+  it('binds coordinates', async () => {
+    const a = { status: 'REJECTED', coordinates: { lat: 45, lon: 29 } };
+    expect(await hashVerdict(a)).not.toBe(await hashVerdict({ ...a, coordinates: { lat: 46, lon: 29 } }));
+  });
+
+  it('ignores key order at every depth', async () => {
+    const a = { status: 'X', input: { do: 3, bod: 5 } };
+    const b = { input: { bod: 5, do: 3 }, status: 'X' };
+    expect(await hashVerdict(a)).toBe(await hashVerdict(b));
+  });
+
+  it('ignores hash, hashV, payload and signature', async () => {
+    const a = { status: 'X' };
+    expect(await hashVerdict({ ...a, hash: 'h', hashV: 2, payload: '{}', signature: { state: 'signed' } }))
+      .toBe(await hashVerdict(a));
+  });
+
+  it('never throws on a non-finite number, and treats it as null', async () => {
+    const h = await hashVerdict({ input: { flow: NaN } });
+    expect(h).toBe(await hashVerdict({ input: { flow: null } }));
+  });
+
+  it('HASH_V is 2', () => { expect(HASH_V).toBe(2); });
 });
 
 describe('parseKernelOutput', () => {
