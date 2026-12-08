@@ -32,9 +32,12 @@ afterEach(() => {
 const count = (name) => rec.log.filter((e) => e[0] === name).length;
 // One composite paint = one uRes upload (no sim program has uRes).
 const paints = () => rec.log.filter(([n, loc]) => n === 'uniform2f' && /:uRes$/.test(String(loc))).length;
-const quads = () => rec.log.filter((e) => e[0] === 'drawArrays' && e[1] === rec.gl.TRIANGLE_STRIP).length;
+// Sim passes and the composite are full-screen strips; vein ribbons are strips too, one per uCoreFrac upload.
+const veinDraws = () => rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uCoreFrac$/.test(String(loc))).length;
+const quads = () => rec.log.filter((e) => e[0] === 'drawArrays' && e[1] === rec.gl.TRIANGLE_STRIP).length - veinDraws();
 const pointDraws = () => rec.log.filter((e) => e[0] === 'drawArrays' && e[1] === rec.gl.POINTS);
-const particleUploads = () => rec.log.filter((e) => e[0] === 'bufferData' && Array.isArray(e[2]) && e[2].length > 8);
+// Parcel uploads are DYNAMIC_DRAW; the vein ribbons upload STATIC_DRAW.
+const particleUploads = () => rec.log.filter((e) => e[0] === 'bufferData' && Array.isArray(e[2]) && e[2].length >= FLOATS_PER_PARTICLE && e[3] === rec.gl.DYNAMIC_DRAW);
 const reduceMotion = () => vi.stubGlobal('matchMedia', (q) => ({
   matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {},
 }));
@@ -563,12 +566,19 @@ describe('LedgerOcean ghost', () => {
 
 
 describe('LedgerOcean river stage', () => {
-  it('draws 256 parcels per river after each composite, filled from the exact kinetics at the display time', () => {
-    const disp = [];
-    const m = mountLive(<LedgerOcean width={1024} height={512} onFrame={(_d, dd) => disp.push(dd)} />);
+  it('draws no parcels at rest: every river is a vein hairline (author ruling 2026-12-09)', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} />);
     m.frames(5);
-    const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter(Boolean);
-    expect(rivers.length).toBeGreaterThanOrEqual(5);
+    expect(pointDraws()).toHaveLength(0);
+    expect(veinDraws()).toBeGreaterThan(0);
+  });
+
+  it('draws 256 parcels on the lit vein after each composite, filled from the exact kinetics at the display time', () => {
+    const disp = [];
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:germany" onFrame={(_d, dd) => disp.push(dd)} />);
+    m.frames(5);
+    const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter((r) => r && r.id === 'preset:germany');
+    expect(rivers).toHaveLength(1);
     const n = rivers.length * PARTICLES_PER_RIVER;
     expect(pointDraws()).toHaveLength(paints());                 // one parcel draw per composite
     expect(pointDraws().at(-1)).toEqual(['drawArrays', rec.gl.POINTS, 0, n]);
@@ -587,11 +597,44 @@ describe('LedgerOcean river stage', () => {
     expect(rec.log).toContainEqual(['uniform1f', expect.stringMatching(/:uSize$/), PARTICLE_PX * 1 + 2]);
   });
 
+  it('lights only the active vein with the carrier; the veto tone tints it', () => {
+    const on = () => rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uCarrierOn$/.test(String(loc))).map((e) => e[2]);
+    const tint = () => rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uTintMix$/.test(String(loc))).map((e) => e[2]);
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(2);
+    expect(on().filter((v) => v === 1).length).toBeGreaterThan(0);
+    expect(on().filter((v) => v === 0).length).toBeGreaterThan(0);   // every other vein at rest
+    expect(tint().some((v) => Math.abs(v - 0.6) < 1e-6)).toBe(false);
+    m.rerender(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" activeTone="veto" />);
+    m.frames(2);
+    expect(tint().some((v) => Math.abs(v - 0.6) < 1e-6)).toBe(true);
+  });
+
+  it('rebuilds the vein ribbons when the canvas is resized', () => {
+    const veinUploads = () => rec.log.filter((e) => e[0] === 'bufferData' && e[3] === rec.gl.STATIC_DRAW && Array.isArray(e[2]) && e[2].length > 8).length;
+    const m = mountLive(<LedgerOcean width={1024} height={512} />);
+    m.frames(2);
+    const before = veinUploads();
+    expect(before).toBeGreaterThan(0);
+    m.rerender(<LedgerOcean width={1400} height={700} />);
+    m.frames(2);
+    expect(veinUploads()).toBeGreaterThan(before);
+  });
+
+  it('draws no carrier under reduced motion, even on the active vein', () => {
+    reduceMotion();
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(WARM_FRAMES + 2);
+    const on = rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uCarrierOn$/.test(String(loc))).map((e) => e[2]);
+    expect(on.length).toBeGreaterThan(0);
+    expect(on.every((v) => v === 0)).toBe(true);
+  });
+
   it('glides between sim steps: parcels move every frame on wall time with no step taken', () => {
     const sim = [];
     const disp = [];
     const m = mountLive(
-      <LedgerOcean width={1024} height={512} daysPerSecond={1} onFrame={(d, dd) => { sim.push(d); disp.push(dd); }} />,
+      <LedgerOcean width={1024} height={512} daysPerSecond={1} activeSourceId="preset:danube" onFrame={(d, dd) => { sim.push(d); disp.push(dd); }} />,
     );
     const before = particleUploads().length;
     m.frames(10);   // 160 ms at 1 d/s = 0.16 d: no 0.25 d step yet
@@ -600,8 +643,8 @@ describe('LedgerOcean river stage', () => {
     const ups = particleUploads().slice(before);
     expect(ups).toHaveLength(10);                                // one re-fill per frame
     expect(ups[9][2][0]).not.toBe(ups[0][2][0]);                // parcel 0 has moved
-    // At 1 d/s the Danube (T ≈ 23 d ≥ 6 s × 1 d/s) runs literal; short rivers are slowed.
-    const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter(Boolean);
+    // At 1 d/s the Danube (T ≈ 23 d ≥ 6 s × 1 d/s) runs literal.
+    const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter((r) => r && r.id === 'preset:danube');
     const expected = new Float32Array(rivers.length * PARTICLES_PER_RIVER * FLOATS_PER_PARTICLE);
     fillParticles(rivers, rivers.map((r) => disp.at(-1) / Math.max(r.travelDays, MIN_CYCLE_S * 1)), expected);
     ups[9][2].forEach((v, i) => expect(v).toBeCloseTo(expected[i], 5));
@@ -620,7 +663,7 @@ describe('LedgerOcean river stage', () => {
     expect(pointDraws()).toHaveLength(0);
     expect(quads()).toBeGreaterThan(1);                         // the sim still steps and paints
     expect(screen.queryByText(MODE_LABEL['static-shader'])).toBeNull();
-    expect(count('createProgram') - count('deleteProgram')).toBe(6);
+    expect(count('createProgram') - count('deleteProgram')).toBe(7);   // display + 5 sim + veins
   });
 
   it('releases the parcel program, VAO and buffer on unmount', () => {

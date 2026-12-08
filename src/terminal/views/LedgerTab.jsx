@@ -3,6 +3,8 @@ import SubmissionForm from './ledger/SubmissionForm';
 import AuditCascade from './ledger/AuditCascade';
 import { createFrameCoalescer } from './ledger/draft';
 import LedgerOcean from './ledger/ocean/LedgerOcean';
+import { activeVeinFor } from './ledger/ocean/activeVein';
+import { ALL_AUDIT_PRESETS } from '../ledger/auditPresets';
 import { fetchUSGS, fetchEEA } from '../ledger/apiIngest';
 import { generateJsonLd, generatePdf, generateEmbedHtml } from '../ledger/exportFormats';
 import VerdictCard from './ledger/VerdictCard';
@@ -213,6 +215,14 @@ export default function LedgerTab() {
 
   const handleSealDone = useCallback(() => setSealHash(null), []);
 
+  // The lit vein (river veins spec §2): the draft's river while drafting, else
+  // the verdict sealed this session (veto tone when it was refused).
+  const activeVein = useMemo(() => activeVeinFor({
+    draft: view === 'submit' ? draft : null,
+    presets: ALL_AUDIT_PRESETS,
+    sealedVerdict: latestHash ? verdicts.find((v) => v.hash === latestHash) ?? null : null,
+  }), [view, draft, latestHash, verdicts]);
+
   const handleApiFetch = useCallback(async (lat, lon, source) => {
     setApiLoading(true);
     setApiError(null);
@@ -274,6 +284,8 @@ export default function LedgerTab() {
             holdClock={cascadeVisible || sealHash !== null}
             sealHash={sealHash}
             onSealDone={handleSealDone}
+            activeSourceId={activeVein.id}
+            activeTone={activeVein.tone}
           />
         )}
         {/* Vignette overlay — above the canvas, below the HUD (OceanHud zIndex 2) */}

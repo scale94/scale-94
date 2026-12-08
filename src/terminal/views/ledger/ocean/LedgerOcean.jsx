@@ -26,6 +26,10 @@ import { createFloatTexture } from '../../../gl/pingPong';
 import { getOceanWorld } from '../../../ledger/ocean/oceanWorld';
 import { createOceanGpu } from '../../../ledger/ocean/gpu/oceanGpu';
 import { createParticleLayer } from '../../../ledger/ocean/gpu/particleLayer';
+import { createVeinLayer } from '../../../ledger/ocean/gpu/veinLayer';
+import { buildVeins, nearestVein } from '../../../ledger/ocean/veinGeometry';
+import { PULSE, PULSE_VETO, crestOffset } from '../../../ledger/ocean/veinPulse';
+import { veinStates } from './activeVein';
 import {
   prepareRiver, fillParticles, advanceParcelPhase, writeFlare, GHOST_ALPHA, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE,
 } from '../../../ledger/ocean/riverStage';
@@ -73,6 +77,17 @@ function paint({ gl, prog, U, vao }, grid, tex, sim, tsec) {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
+// The rivers whose parcels are drawn: only the lit vein (stable array per id).
+const NO_RIVERS = [];
+const activeRiversCache = new WeakMap();
+function activeRiversOf(all, activeId) {
+  if (!activeId) return NO_RIVERS;
+  let byId = activeRiversCache.get(all);
+  if (!byId) { byId = new Map(); activeRiversCache.set(all, byId); }
+  if (!byId.has(activeId)) byId.set(activeId, all.filter((r) => r.id === activeId));
+  return byId.get(activeId);
+}
+
 export default function LedgerOcean({
   width,
   height,
@@ -85,6 +100,8 @@ export default function LedgerOcean({
   sealHash = null,
   onSealDone = null,
   onFrame = null, // (simDays, displayDays): step-clock days, and the wall-time interpolated display days
+  activeSourceId = null, // the lit vein (activeVein.activeVeinFor); null = every river at rest
+  activeTone = 'normal', // 'normal' | 'veto'
 }) {
   const canvasRef = useRef(null);
   const hudRef = useRef(null);
@@ -174,6 +191,63 @@ export default function LedgerOcean({
   const riverBufRef = useRef(riverBuf);
   riverBufRef.current = riverBuf;
 
+  // Veins (river veins spec §2.1–2.2): every river as a ribbon — a neutral
+  // hairline at rest, faint kinetics colour on hover, and the active vein lit
+  // with the wall-clock carrier. Geometry is rebuilt in draw whenever the river
+  // set, the backing size, the layer (context restore) or a state changes.
+  const veinsRef = useRef(null);
+  const veinBuiltRef = useRef({ key: null, built: null, layer: null });
+  const [hoverId, setHoverId] = useState(null);
+  const hoverRef = useRef(null);
+  const activeRef = useRef({ id: activeSourceId, tone: activeTone, hover: hoverId });
+  activeRef.current = { id: activeSourceId, tone: activeTone, hover: hoverId };
+  const dischargeOf = useMemo(() => {
+    const m = new Map(sources.map((x) => [x.id, x.dischargeM3s]));
+    if (ghostSource) m.set(ghostSource.id, ghostSource.dischargeM3s);
+    return (id) => m.get(id);
+  }, [sources, ghostSource]);
+  const dischargeOfRef = useRef(dischargeOf);
+  dischargeOfRef.current = dischargeOf;
+
+  const drawVeins = (gl, now) => {
+    const layer = veinsRef.current;
+    if (!layer) return;
+    const { rivers } = riverBufRef.current;
+    const { id: activeId, tone, hover } = activeRef.current;
+    const W = gl.canvas.width; const H = gl.canvas.height;
+    const vb = veinBuiltRef.current;
+    if (vb.key?.rivers !== rivers || vb.key.W !== W || vb.key.H !== H || vb.key.activeId !== activeId
+      || vb.key.hover !== hover || vb.layer !== layer) {
+      const dpr = W / Math.max(1, sizeRef.current.width);
+      const built = buildVeins(rivers, {
+        width: W / dpr, height: H / dpr, dpr,
+        states: veinStates(rivers, { activeId, hoverId: hover }),
+        dischargeOf: dischargeOfRef.current,
+      });
+      layer.upload(built.data);
+      veinBuiltRef.current = { key: { rivers, W, H, activeId, hover }, built, layer };
+    }
+    const { built } = veinBuiltRef.current;
+    const order = { rest: 0, hover: 1, active: 2 };
+    const ranges = [...built.ranges].sort((a, b) => order[a.state] - order[b.state]);
+    const scale = W / Math.max(1, sizeRef.current.width);
+    for (const rg of ranges) {
+      let carrier = null;
+      if (rg.state === 'active' && !rmRef.current) {
+        const veto = tone === 'veto';
+        const hz = veto ? PULSE_VETO.hz : PULSE.hz;
+        carrier = {
+          crest: crestOffset(now / 1000, hz),
+          amp: veto ? PULSE_VETO.amp : PULSE.amp,
+          base: veto ? PULSE_VETO.base : PULSE.base,
+          tint: veto ? PULSE_VETO.tint : undefined,
+          tintMix: veto ? PULSE_VETO.tintMix : 0,
+        };
+      }
+      layer.draw(rg, { carrier, aaPx: 1.5 * scale });
+    }
+  };
+
   const readProbe = (now, sim) => {
     const p = probeRef.current;
     if (!p) return;
@@ -215,7 +289,10 @@ export default function LedgerOcean({
     const layer = particlesRef.current;
     const driver = driverRef.current;
     if (!layer || !driver) return;
-    const { rivers, buf } = riverBufRef.current;
+    const { rivers: allRivers, buf } = riverBufRef.current;
+    // Parcels only on the lit vein: at rest the map is a hairline network (author ruling 2026-12-09).
+    const activeId = activeRef.current.id;
+    const rivers = activeRiversOf(allRivers, activeId);
     const disp = driver.displayDays();
     const dD = disp - lastDisplayRef.current;
     lastDisplayRef.current = disp;
@@ -224,13 +301,14 @@ export default function LedgerOcean({
       for (const r of rivers) phases.set(r.id, advanceParcelPhase(phases.get(r.id) ?? 0, dD, r.travelDays, dpsRef.current));
     }
     const fill = fillRef.current;
-    if (frac !== null || dD > 0 || rivers !== fill.rivers) {
+    if (frac !== null || dD > 0 || rivers !== fill.rivers || fill.activeId !== activeId) {
       const n = fillParticles(rivers, rivers.map((r) => phases.get(r.id) ?? 0), buf);
       if (frac !== null) writeFlare(flare.river, frac, buf, n);
       layer.upload(buf, n + (frac !== null ? 1 : 0));
-      fillRef.current = { rivers, n };
+      fillRef.current = { rivers, n, activeId };
     }
     const scale = gl.canvas.width / Math.max(1, sizeRef.current.width);
+    drawVeins(gl, now);
     layer.draw(0, fillRef.current.n, PARTICLE_PX * scale);
     if (frac !== null) layer.draw(fillRef.current.n, 1, FLARE_PX * scale);
   };
@@ -344,6 +422,13 @@ export default function LedgerOcean({
           console.error(err);
           particlesRef.current = null;
         }
+        try {
+          veinsRef.current = createVeinLayer(gl);
+        } catch (err) {
+          // Veins are drawn over the ocean; without them the parcels still run.
+          console.error(err);
+          veinsRef.current = null;
+        }
       } else {
         texRef.current = {
           static: createFloatTexture(gl, grid.nx, grid.ny, world.staticData),
@@ -355,6 +440,8 @@ export default function LedgerOcean({
     onDispose: (gl) => {
       particlesRef.current?.dispose();
       particlesRef.current = null;
+      veinsRef.current?.dispose();
+      veinsRef.current = null;
       simRef.current?.dispose();
       if (texRef.current?.zero) {
         gl.deleteTexture(texRef.current.zero);
@@ -474,14 +561,42 @@ export default function LedgerOcean({
     hudRef.current?.setProbe(null);
   }, []);
 
+  // Hover: the vein within 6 css px of the mouse brightens (desktop only).
+  const hoverAt = useCallback((clientX, clientY) => {
+    const el = canvasRef.current;
+    const built = veinBuiltRef.current.built;
+    let id = null;
+    if (el && built) {
+      const r = el.getBoundingClientRect();
+      const k = built.W / Math.max(1, r.width);
+      id = nearestVein(built, (clientX - r.left) * k, (clientY - r.top) * k, 6 * k)?.id ?? null;
+    }
+    if (id !== hoverRef.current) {
+      hoverRef.current = id;
+      setHoverId(id);
+      dirtyRef.current = true; // a held reduced-motion frame repaints for the new state
+      requestFrameRef.current();
+    }
+  }, []);
+
+  // A new lit vein repaints a held reduced-motion frame too.
+  useEffect(() => {
+    dirtyRef.current = true;
+    requestFrameRef.current();
+  }, [activeSourceId, activeTone, hoverId]);
+
   const onPointerMove = useCallback((e) => {
     if (e.pointerType !== 'mouse') return;
+    hoverAt(e.clientX, e.clientY);
     if (!probeAt(e.clientX, e.clientY)) clearProbe();
     else requestFrameRef.current();
-  }, [probeAt, clearProbe]);
+  }, [probeAt, clearProbe, hoverAt]);
 
   const onPointerLeave = useCallback((e) => {
-    if (e.pointerType === 'mouse') clearProbe();
+    if (e.pointerType !== 'mouse') return;
+    clearProbe();
+    hoverRef.current = null;
+    setHoverId(null);
   }, [clearProbe]);
 
   // Touch/pen: probe on a tap only, committed on pointerup, so a scroll that
