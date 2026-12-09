@@ -401,3 +401,21 @@ describe('ghost label placement', () => {
     expect(q).toMatchObject({ side: 'left', dy: 0 });
   });
 });
+
+describe('snap lines for audits at a preset site', () => {
+  it('start at the traced course mouth, not the inland site', async () => {
+    const { buildSource, verdictSourceSpec } = await import('../../../../ledger/ocean/sources');
+    const { getOceanWorld } = await import('../../../../ledger/ocean/oceanWorld');
+    const { ALL_AUDIT_PRESETS } = await import('../../../../ledger/auditPresets');
+    const { RIVERS } = await import('../../../../ledger/ocean/riverCourses');
+    const { grid, mask } = getOceanWorld();
+    const b = ALL_AUDIT_PRESETS.find((p) => p.key === 'brazil');
+    const input = { temp: 26, do: 4.5, bod: 35, dt: 2, epi: 4.5, nitrate: 25, flow: 22 };
+    const src = buildSource(verdictSourceSpec({ hash: 'v', coordinates: { lat: b.lat, lon: b.lon }, input }), grid, mask);
+    const [d] = describeSites([src], [{ hash: 'v', status: 'EMERGENCY_VETO', input }]);
+    expect(d.site).toEqual([b.lon, b.lat]);
+    expect(d.lineFrom).toEqual(RIVERS.brazil.course.at(-1));
+    expect(d.snapKm).toBeLessThan(150);
+  });
+});
+

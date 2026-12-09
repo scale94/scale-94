@@ -7,8 +7,8 @@
 export const WORLD_VIEW = Object.freeze({ cx: 0, cy: 0, span: 360 });
 export const FRAME_MS = 600;          // the ease between views, wall clock
 export const MIN_SPAN_DEG = 8;        // zoom floor: the ocean grid is 0.7°/cell, closer reads as blocks
-export const PLUME_PAD_DEG = 2.5;     // room kept around the mouth for its plume …
-export const PLUME_PAD_PER_DECADE = 1.25; // … plus this per decade of discharge above 100 m³/s
+export const PLUME_PAD_DEG = 1.5;     // room kept around the mouth for the head of its plume …
+export const PLUME_PAD_PER_DECADE = 0.75; // … plus this per decade of discharge above 100 m³/s (the course leads the frame)
 export const FRAME_MARGIN = 0.12;     // of the framed box, on each side
 
 const ASPECT = 2;

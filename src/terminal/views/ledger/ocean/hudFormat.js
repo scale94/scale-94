@@ -162,8 +162,12 @@ export function describeSites(sources, verdicts = [], ghostParams = null, hero =
   return sources.map((s) => {
     const site = s.course[0];
     const snap = [s.snap.lon, s.snap.lat];
+    // lineFrom: where the drawn snap line starts. A straight user course IS
+    // site → snap; a traced course (an audit at a preset site) ends at its
+    // mouth, so only mouth → snap is a snap.
+    const lineFrom = s.course.length > 2 ? s.course[s.course.length - 1] : site;
     const base = {
-      id: s.id, kind: s.kind, site, snap, course: s.course,
+      id: s.id, kind: s.kind, site, snap, course: s.course, lineFrom,
       tick: courseTick(s.course, cumulativeKm(s.course), s.critical.courseKm),
       courseCssPx: hero ? courseCssPx(s.course, hero) : null,
       dischargeM3s: s.dischargeM3s, doMin: s.critical.doMin, rkm: s.critical.rkm,
@@ -192,7 +196,7 @@ export function describeSites(sources, verdicts = [], ghostParams = null, hero =
     if (s.kind === 'ghost') {
       return {
         ...base,
-        snapKm: haversineKm(site, snap),
+        snapKm: haversineKm(lineFrom, snap),
         name: ghostParams?.siteName || 'PROVISIONAL SITE',
         status: null,
         color: GHOST_COLOR,
@@ -202,7 +206,7 @@ export function describeSites(sources, verdicts = [], ghostParams = null, hero =
     const status = v?.status ?? 'UNKNOWN';
     return {
       ...base,
-      snapKm: haversineKm(site, snap),
+      snapKm: haversineKm(lineFrom, snap),
       name: v?.input?.siteName || 'USER SITE',
       status,
       color: STATUS_COLOR[status] || DEFAULT_COLOR,

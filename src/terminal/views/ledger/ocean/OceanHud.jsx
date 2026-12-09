@@ -155,8 +155,8 @@ const OceanHud = forwardRef(function OceanHud({
   // dash-close to run (no seal, reduced motion: the line is solid at once).
   const sealSite = sealId && !reducedMotion ? sites.find((s) => s.id === sealId && s.kind === 'verdict') : null;
   const sealLen = sealSite
-    ? Math.hypot(((sealSite.snap[0] - sealSite.site[0]) / 360) * (width > 0 ? width : 360),
-      ((sealSite.snap[1] - sealSite.site[1]) / 180) * (height > 0 ? height : 180))
+    ? (360 / view.span) * Math.hypot(((sealSite.snap[0] - (sealSite.lineFrom ?? sealSite.site)[0]) / 360) * (width > 0 ? width : 360),
+      ((sealSite.snap[1] - (sealSite.lineFrom ?? sealSite.site)[1]) / 180) * (height > 0 ? height : 180))
     : null;
 
   // Phone: any press dismisses an open tooltip (the page, a HUD control, the
@@ -205,11 +205,11 @@ const OceanHud = forwardRef(function OceanHud({
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
       >
         {sites
-          .filter((s) => (s.kind === 'verdict' || s.kind === 'ghost') && Math.abs(s.snap[0] - s.site[0]) <= 180)
+          .filter((s) => (s.kind === 'verdict' || s.kind === 'ghost') && Math.abs(s.snap[0] - (s.lineFrom ?? s.site)[0]) <= 180)
           .flatMap((s) => {
             const line = {
               'data-line': s.id,
-              x1: s.site[0] + 180, y1: 90 - s.site[1], x2: s.snap[0] + 180, y2: 90 - s.snap[1],
+              x1: (s.lineFrom ?? s.site)[0] + 180, y1: 90 - (s.lineFrom ?? s.site)[1], x2: s.snap[0] + 180, y2: 90 - s.snap[1],
               stroke: s.color, strokeOpacity: String(0.6 * dimFor(s.id)), strokeWidth: '1', vectorEffect: 'non-scaling-stroke',
               'data-sealing': s.id === sealId ? 'true' : undefined,
             };
