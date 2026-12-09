@@ -781,6 +781,18 @@ describe('LedgerOcean river stage', () => {
     expect(lit).toBeLessThanOrEqual(Math.ceil(coursePx / 1.5));
   });
 
+  it('keeps the lit parcels thinned to beads under reduced motion, unpulsed', () => {
+    reduceMotion();
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(WARM_FRAMES + 2);
+    const up = particleUploads().at(-1)[2];
+    const a = Array.from({ length: PARTICLES_PER_RIVER }, (_, q) => up[q * FLOATS_PER_PARTICLE + 5]);
+    const lit = a.filter((v) => v > 0);
+    expect(lit.length).toBeLessThan(PARTICLES_PER_RIVER / 2);
+    // No carrier: the lit beads keep their kinetics alpha (the carrier swings it > 2×).
+    expect(Math.max(...lit) / Math.min(...lit)).toBeLessThan(1.5);
+  });
+
   it('glides between sim steps: parcels move every frame on wall time with no step taken', () => {
     const sim = [];
     const disp = [];

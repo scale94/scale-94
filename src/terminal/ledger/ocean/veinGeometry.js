@@ -122,6 +122,7 @@ export function buildVeins(rivers, { width, height, dpr = 1, states = new Map(),
     ranges.push({
       id: r.id, first, count: v - first, state, coursePx: total, lambdaPx: lambda,
       coreFrac: core / (core + halo), mouthPx: [last.x, last.y],
+      arcKm: Float64Array.from(samples, (p) => p.km), arcS: Float64Array.from(samples, (p) => p.s),
     });
   }
   return { data, ranges, W, H };
@@ -155,4 +156,15 @@ export function nearestVein({ ranges, data, W, H }, xPx, yPx, maxPx = 6) {
     }
   }
   return best ? { id: best.id, sFrac: best.sFrac } : null;
+}
+
+/** On-screen arc px (device) at `km` along a range's course: the samples carry both, so a parcel placed by km lands on the ribbon's own crest. */
+export function arcPxAt({ arcKm, arcS }, km) {
+  const n = arcKm.length;
+  if (km <= arcKm[0]) return arcS[0];
+  if (km >= arcKm[n - 1]) return arcS[n - 1];
+  let lo = 0; let hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arcKm[mid] <= km) lo = mid; else hi = mid; }
+  const d = arcKm[hi] - arcKm[lo];
+  return arcS[lo] + (d > 0 ? (km - arcKm[lo]) / d : 0) * (arcS[hi] - arcS[lo]);
 }

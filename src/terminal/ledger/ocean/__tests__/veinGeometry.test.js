@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { cumulativeKm, particleColor } from '../riverStage';
 import { riverState, doSat } from '../kinetics';
 import {
-  buildVeins, nearestVein, activeCorePx, VEIN_STATE, NEUTRAL_RGB, FLOATS_PER_VEIN_VERTEX,
+  buildVeins, nearestVein, activeCorePx, arcPxAt, VEIN_STATE, NEUTRAL_RGB, FLOATS_PER_VEIN_VERTEX,
 } from '../veinGeometry';
 
 const KERNEL = { temp: 20, do: 4, bod: 30, dt: 5, epi: 4, nitrate: 30, flow: 40 };
@@ -94,5 +94,23 @@ describe('activeCorePx', () => {
     expect(activeCorePx(100)).toBe(1.5);
     expect(activeCorePx(16570)).toBeCloseTo(2.61, 2);
     expect(activeCorePx(1e9)).toBe(3.5);
+  });
+});
+
+describe('arcPxAt', () => {
+  it('maps course km to on-screen arc px through the samples, not by km fraction', () => {
+    // North–south 20° then east–west 40° at 60°N: the km midpoint is not the px midpoint.
+    const r = river('L', [[0, 40], [0, 60], [40, 60]]);
+    const { ranges } = buildVeins([r], { ...VIEW, states: new Map() });
+    const [rg] = ranges;
+    expect(arcPxAt(rg, 0)).toBeCloseTo(0, 6);
+    expect(arcPxAt(rg, r.courseKm)).toBeCloseTo(rg.coursePx, 3);
+    const kmCorner = r.cum[1];
+    const pxCorner = 20 / 180 * VIEW.height;               // 80 px of north–south
+    expect(arcPxAt(rg, kmCorner)).toBeCloseTo(pxCorner, 0);
+    const half = arcPxAt(rg, r.courseKm / 2) / rg.coursePx;
+    expect(Math.abs(half - 0.5)).toBeGreaterThan(0.1);      // the old f·coursePx would be 0.5
+    let prev = -1;
+    for (let k = 0; k <= 20; k++) { const s = arcPxAt(rg, (k / 20) * r.courseKm); expect(s).toBeGreaterThanOrEqual(prev); prev = s; }
   });
 });

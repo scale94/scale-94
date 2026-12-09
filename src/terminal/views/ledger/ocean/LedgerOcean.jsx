@@ -27,7 +27,7 @@ import { getOceanWorld } from '../../../ledger/ocean/oceanWorld';
 import { createOceanGpu } from '../../../ledger/ocean/gpu/oceanGpu';
 import { createParticleLayer } from '../../../ledger/ocean/gpu/particleLayer';
 import { createVeinLayer } from '../../../ledger/ocean/gpu/veinLayer';
-import { buildVeins, nearestVein } from '../../../ledger/ocean/veinGeometry';
+import { buildVeins, nearestVein, arcPxAt } from '../../../ledger/ocean/veinGeometry';
 import { PULSE, PULSE_VETO, crestOffset, mouthPhase, mouthGain, bloomAt, parcelCarrier } from '../../../ledger/ocean/veinPulse';
 import { veinStates } from './activeVein';
 import { riverState } from '../../../ledger/ocean/kinetics';
@@ -351,23 +351,30 @@ export default function LedgerOcean({
     // point at the river's last course point, swelling and fading on the
     // wall clock. Not under reduced motion.
     const bloom = !rmRef.current && rivers.length === 1 ? bloomFor(rivers[0], now) : null;
+    // The lit river's range: its parcels are thinned to beads in every mode,
+    // and carry the carrier only when it runs (no reduced motion).
+    const litRange = rivers.length === 1 ? veinBuiltRef.current.built?.ranges.find((x) => x.id === rivers[0].id) ?? null : null;
     const fill = fillRef.current;
-    if (frac !== null || bloom || dD > 0 || rivers !== fill.rivers || fill.activeId !== activeId) {
+    if (frac !== null || bloom || dD > 0 || rivers !== fill.rivers || fill.activeId !== activeId || fill.litRange !== litRange) {
       const n = fillParticles(rivers, rivers.map((r) => phases.get(r.id) ?? 0), buf);
       // The carrier runs through the lit parcels too, and they are thinned to
       // about one per LIT_PARCEL_SPACING_PX of on-screen course: 256 stacked on
       // a short course read as one solid band over the ribbon (Task 8 capture).
-      if (bloom) {
-        const { coursePx, carrier } = bloom;
-        const stride = Math.max(1, Math.round(PARTICLES_PER_RIVER / Math.max(1, coursePx / LIT_PARCEL_SPACING_PX)));
-        pulseParcels(rivers[0], phases.get(rivers[0].id) ?? 0, buf, 0,
-          (f, q) => (q % stride === 0 ? parcelCarrier(f * coursePx, carrier) : 0));
+      // Parcels sit by km, the ribbon pulses by on-screen px: arcPxAt maps one to the other.
+      if (litRange) {
+        const river = rivers[0];
+        const stride = Math.max(1, Math.round(PARTICLES_PER_RIVER / Math.max(1, litRange.coursePx / LIT_PARCEL_SPACING_PX)));
+        const carrier = bloom?.carrier ?? null;
+        pulseParcels(river, phases.get(river.id) ?? 0, buf, 0, (f, q) => {
+          if (q % stride !== 0) return 0;
+          return carrier ? parcelCarrier(arcPxAt(litRange, f * river.courseKm), carrier) : 1;
+        });
       }
       let extra = n;
       if (frac !== null) writeFlare(flare.river, frac, buf, extra++);
       if (bloom) writeBloom(bloom, buf, extra++);
       layer.upload(buf, extra);
-      fillRef.current = { rivers, n, activeId };
+      fillRef.current = { rivers, n, activeId, litRange };
     }
     layer.draw(0, fillRef.current.n, PARTICLE_PX * scale);
     if (frac !== null) layer.draw(fillRef.current.n, 1, FLARE_PX * scale);
