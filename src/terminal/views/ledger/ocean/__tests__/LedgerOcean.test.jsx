@@ -14,7 +14,7 @@ import {
   prepareRiver, fillParticles, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE, MIN_CYCLE_S,
 } from '../../../../ledger/ocean/riverStage';
 import { flowPhases } from '../../../../ledger/ocean/flowPhase';
-import { OCEAN_FLOW } from '../../../../ledger/ocean/gpu/palette';
+import { OCEAN_FLOW, OCEAN_ISOLATE } from '../../../../ledger/ocean/gpu/palette';
 import { PULSE, PULSE_VETO } from '../../../../ledger/ocean/veinPulse';
 import { buildVeins } from '../../../../ledger/ocean/veinGeometry';
 import LedgerOcean from '../LedgerOcean';
@@ -473,7 +473,31 @@ describe('LedgerOcean HUD integration', () => {
 });
 
 const G = { lat: 30.59, lon: 114.3, siteName: 'Ghost site', temp: 20, do: 6, bod: 10, dt: 2, epi: 3, nitrate: 5, flow: 42 };
-const subUploads = () => rec.log.filter((e) => e[0] === 'texSubImage2D');
+// Row writes into the ocean's source texture only (not the lit river's tracer
+// sources). createOceanGpu creates static, rows (ny × 2), sources, tracer
+// sources in that order: the sources texture is the one created after the
+// last rows texture (a context restore builds a new set).
+const sourcesTexture = () => {
+  const made = [];
+  let pending = false;
+  for (const e of rec.log) {
+    if (e[0] === 'createTexture') pending = true;
+    else if (e[0] === 'bindTexture' && pending) { made.push({ tag: e[2], dims: null }); pending = false; }
+    else if (e[0] === 'texImage2D' && made.length && made.at(-1).dims === null) made.at(-1).dims = [e[4], e[5]];
+  }
+  const rows = made.findLastIndex((t) => t.dims && t.dims[0] === 256 && t.dims[1] === 2);
+  return rows >= 0 ? made[rows + 1]?.tag : undefined;
+};
+const subUploads = () => {
+  const src = sourcesTexture();
+  let bound = null;
+  const out = [];
+  for (const e of rec.log) {
+    if (e[0] === 'bindTexture') bound = e[2];
+    else if (e[0] === 'texSubImage2D' && bound === src) out.push(e);
+  }
+  return out;
+};
 const fullUploads = () => rec.log.filter((e) => e[0] === 'texImage2D' && e[4] === 512 && e[5] === 256).length;
 const SPLAT_ROWS = 2 * Math.ceil(3 * SPLAT_SIGMA_CELLS) + 1;
 
@@ -590,6 +614,38 @@ describe('LedgerOcean flow texture', () => {
     m.frames(WARM_FRAMES + 2);
     expect(phases().length).toBeGreaterThan(0);
     phases().forEach((p) => expect(p).toEqual([0, 0.5]));
+  });
+});
+
+describe('LedgerOcean plume isolation', () => {
+  const isolate = () => rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uIsolate$/.test(String(loc))).map((e) => e[2]);
+
+  it('stays off with nothing lit', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} />);
+    m.frames(30);
+    expect(isolate().length).toBeGreaterThan(0);
+    isolate().forEach((v) => expect(v).toBe(0));
+  });
+
+  it('ramps the isolation in on wall time while a river is lit, and back out when it goes dark', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(2);
+    const early = isolate().at(-1);
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(0.2);
+    m.frames(Math.ceil(OCEAN_ISOLATE.rampMs / FRAME_MS) + 2);
+    expect(isolate().at(-1)).toBe(1);
+    m.rerender(<LedgerOcean width={1024} height={512} />);
+    m.frames(Math.ceil(OCEAN_ISOLATE.rampMs / FRAME_MS) + 2);
+    expect(isolate().at(-1)).toBe(0);
+  });
+
+  it('dims every ring but the lit one', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(1);
+    const ring = (id) => m.container.querySelector(`[data-site="${id}"] span`);
+    expect(Number(ring('preset:danube').style.opacity)).toBeCloseTo(0.6, 9);
+    expect(Number(ring('preset:brazil').style.opacity)).toBeCloseTo(0.6 * OCEAN_ISOLATE.dim, 9);
   });
 });
 

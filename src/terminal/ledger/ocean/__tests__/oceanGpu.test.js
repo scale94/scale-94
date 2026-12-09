@@ -52,6 +52,20 @@ describe('createOceanGpu', () => {
     expect(stepLog[stepLog.length - 1]).toEqual(['bindFramebuffer', gl.FRAMEBUFFER, null]);
   });
 
+  it('steps the tracer with every step only while it is enabled; stepTracer runs it alone', () => {
+    const gl = withFloat();
+    const gpu = make(gl, { diffusivity: 0 });
+    const draws = () => gl.__log.filter((e) => e[0] === 'drawArrays').length;
+    let d = draws(); gpu.step(); expect(draws() - d).toBe(4);
+    gpu.stepTracer(3); expect(draws() - d).toBe(4);           // off: a no-op
+    gpu.setTracerEnabled(true);
+    d = draws(); gpu.step(); expect(draws() - d).toBe(8);     // ocean + tracer
+    d = draws(); gpu.stepTracer(3); expect(draws() - d).toBe(12);
+    expect(gpu.tracerTexture()).not.toBe(gpu.stateTexture());
+    gpu.setTracerEnabled(false);
+    d = draws(); gpu.step(); expect(draws() - d).toBe(4);
+  });
+
   it('skips diffusion entirely when D = 0', () => {
     const gl = withFloat();
     const gpu = make(gl, { diffusivity: 0 });
@@ -83,9 +97,9 @@ describe('createOceanGpu', () => {
     gl.getProgramParameter = () => { links += 1; return links !== 3; }; // the 3rd sim program fails to link
     expect(() => make(gl)).toThrow(/failed to link/);
     const n = (name) => gl.__log.filter((e) => e[0] === name).length;
-    expect(n('createTexture')).toBe(7);
+    expect(n('createTexture')).toBe(10); // static, rows, sources, tracer sources, 2 state, 2 tracer, fwd, corr
     expect(n('deleteTexture')).toBe(n('createTexture'));
-    expect(n('createFramebuffer')).toBe(4);
+    expect(n('createFramebuffer')).toBe(6);
     expect(n('deleteFramebuffer')).toBe(n('createFramebuffer'));
     expect(n('createProgram')).toBe(3);
     expect(n('deleteProgram')).toBe(n('createProgram'));

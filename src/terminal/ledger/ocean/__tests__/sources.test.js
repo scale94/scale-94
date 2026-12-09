@@ -7,6 +7,8 @@ import {
   verdictSourceSpec, verdictSources, ghostSourceSpec, MIXED_LAYER_M, isUnlocated,
   MIN_SNAP_BASIN_CELLS, ambientSources, oceanSources,
 } from '../sources';
+import { RIVERS } from '../riverCourses';
+import { ALL_AUDIT_PRESETS } from '../../auditPresets';
 import { CATCHMENTS, catchmentTarget } from '../catchments';
 
 const grid = OCEAN_GRID;
@@ -90,7 +92,7 @@ describe('user verdicts and the ghost', () => {
   });
 
   it('builds the ghost from raw form params, coercing strings', () => {
-    const spec = ghostSourceSpec({ lat: '48.31', lon: '14.29', temp: '12', do: '9.5', bod: '6', dt: '3.5', nitrate: '18', epi: '0.1', flow: '42' });
+    const spec = ghostSourceSpec({ lat: '48.3', lon: '14.3', temp: '12', do: '9.5', bod: '6', dt: '3.5', nitrate: '18', epi: '0.1', flow: '42' });
     expect(spec.kind).toBe('ghost');
     expect(spec.depthM).toBe(0.5);
     const s = buildSource(spec, grid, mask);
@@ -98,12 +100,41 @@ describe('user verdicts and the ghost', () => {
   });
 
   it('rejects a ghost with blank coordinates or non-numeric fields instead of inventing values', () => {
-    const base = { lat: '48.31', lon: '14.29', temp: '12', do: '9.5', bod: '6', dt: '3.5', nitrate: '18', epi: '2', flow: '42' };
+    const base = { lat: '48.3', lon: '14.3', temp: '12', do: '9.5', bod: '6', dt: '3.5', nitrate: '18', epi: '2', flow: '42' };
     expect(buildSource(ghostSourceSpec({ ...base, lat: '' }), grid, mask)).toBeNull();
     expect(buildSource(ghostSourceSpec({ ...base, flow: 'abc' }), grid, mask)).toBeNull();
     expect(buildSource(ghostSourceSpec({ ...base, epi: '' }), grid, mask)).toBeNull();
     expect(buildSource(ghostSourceSpec({ ...base, bod: undefined }), grid, mask)).toBeNull();
     expect(buildSource(ghostSourceSpec(base), grid, mask)).not.toBeNull();
+  });
+});
+
+describe('audits filed at a preset site', () => {
+  const brazil = ALL_AUDIT_PRESETS.find((p) => p.key === 'brazil');
+  const input = { temp: 26, do: 4.5, bod: 35, dt: 2, epi: 4.5, nitrate: 25, flow: 22 };
+
+  it('run down the preset traced course with the audit kernel', () => {
+    const spec = verdictSourceSpec({ hash: 'veto', coordinates: { lat: brazil.lat, lon: brazil.lon }, input });
+    expect(spec.id).toBe('veto');
+    expect(spec.kind).toBe('verdict');
+    expect(spec.kernel).toBe(input);
+    expect(spec.course).toBe(RIVERS.brazil.course);
+    expect(spec.riverKm).toBe(RIVERS.brazil.riverKm);
+    expect(spec.dischargeM3s).toBe(RIVERS.brazil.dischargeM3s);
+    const s = buildSource(spec, grid, mask);
+    expect(s.course.length).toBe(RIVERS.brazil.course.length);
+    expect(s.lengthKm).toBe(663.2);
+  });
+
+  it('the ghost too, from the raw form strings', () => {
+    const s = buildSource(ghostSourceSpec({ lat: String(brazil.lat), lon: String(brazil.lon), ...input }), grid, mask);
+    expect(s.kind).toBe('ghost');
+    expect(s.course).toBe(RIVERS.brazil.course);
+  });
+
+  it('a site a hair off the preset stays a straight user line', () => {
+    const spec = verdictSourceSpec({ hash: 'x', coordinates: { lat: brazil.lat + 0.01, lon: brazil.lon }, input });
+    expect(spec.course).toHaveLength(1);
   });
 });
 

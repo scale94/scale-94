@@ -131,7 +131,17 @@ export function buildSource(spec, grid, mask) {
 
 const num = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
 
+// An audit filed at exactly a preset's site runs down that preset's traced
+// course (its channel length, Manning velocity, depth and sourced discharge),
+// with the audit's own kernel: an EMERGENCY_VETO on the Brazil preset is the
+// Rio Doce from Fundão, not a straight line to the nearest coast.
+function presetAtSite(lon, lat) {
+  return ALL_AUDIT_PRESETS.find((p) => p.lon === lon && p.lat === lat && RIVERS[p.key]) ?? null;
+}
+
 function formSpec(id, kind, lon, lat, params) {
+  const preset = presetAtSite(num(lon), num(lat));
+  if (preset) return { ...presetSourceSpec(preset), id, kind, kernel: params };
   const target = catchmentTarget(num(lon), num(lat));
   return {
     id, kind,

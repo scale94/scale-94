@@ -11,6 +11,7 @@ import {
   summaryLine, tooltipLines,
 } from './hudFormat';
 import { SEAL_FLARE_MS } from './clockEase';
+import { OCEAN_ISOLATE } from '../../../ledger/ocean/gpu/palette';
 
 const INK = 'rgba(20,184,166,0.72)';
 const DIM = 'rgba(20,184,166,0.42)';
@@ -107,7 +108,9 @@ const OceanHud = forwardRef(function OceanHud({
   sealId = null,
   width = null,   // hero css px; the ghost label uses them to stay inside and off other rings
   height = null,
+  activeId = null, // the lit river: every other ring and snap line keeps OCEAN_ISOLATE.dim of its light
 }, ref) {
+  const dimFor = (id) => (activeId && id !== activeId ? OCEAN_ISOLATE.dim : 1);
   const clockRef = useRef(null);
   const frameRef = useRef(null);
   const frameAtRef = useRef(-Infinity);
@@ -204,7 +207,7 @@ const OceanHud = forwardRef(function OceanHud({
             const line = {
               'data-line': s.id,
               x1: s.site[0] + 180, y1: 90 - s.site[1], x2: s.snap[0] + 180, y2: 90 - s.snap[1],
-              stroke: s.color, strokeOpacity: '0.6', strokeWidth: '1', vectorEffect: 'non-scaling-stroke',
+              stroke: s.color, strokeOpacity: String(0.6 * dimFor(s.id)), strokeWidth: '1', vectorEffect: 'non-scaling-stroke',
               'data-sealing': s.id === sealId ? 'true' : undefined,
             };
             if (s.id === sealId && sealLen !== null) {
@@ -263,7 +266,8 @@ const OceanHud = forwardRef(function OceanHud({
               <span
                 style={{
                   position: 'absolute', inset, borderRadius: '50%',
-                  border: `${shortCourse ? 1 : latest ? 2 : 1.5}px ${s.kind === 'ghost' ? 'dashed' : 'solid'} ${s.color}`, opacity: s.kind === 'preset' || s.kind === 'catalog' ? 0.6 : 0.95,
+                  border: `${shortCourse ? 1 : latest ? 2 : 1.5}px ${s.kind === 'ghost' ? 'dashed' : 'solid'} ${s.color}`, opacity: (s.kind === 'preset' || s.kind === 'catalog' ? 0.6 : 0.95) * dimFor(s.id),
+                  transition: 'opacity 350ms linear',
                 }}
               />
             </button>
@@ -283,7 +287,7 @@ const OceanHud = forwardRef(function OceanHud({
             aria-hidden="true"
             style={{
               position: 'absolute', left: `${left}%`, top: `${top}%`,
-              width: 1, height: TICK_PX, background: s.color, opacity: 0.9,
+              width: 1, height: TICK_PX, background: s.color, opacity: 0.9 * dimFor(s.id),
               transform: `translate(-50%, -50%) rotate(${s.tick.angleDeg}deg)`, pointerEvents: 'none',
             }}
           />

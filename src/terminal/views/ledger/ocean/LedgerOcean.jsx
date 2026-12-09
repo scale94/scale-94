@@ -37,7 +37,8 @@ import {
 import { packSources, packSourceRows, sourceRowBands, scaledSource } from '../../../ledger/ocean/gpu/gpuData';
 import { verdictSources, buildSource, ghostSourceSpec } from '../../../ledger/ocean/sources';
 import { SIM_VS, COMPOSITE_FS, COMPOSITE_UNIFORMS } from '../../../ledger/ocean/gpu/shaders';
-import { OCEAN_EXPOSURE, OCEAN_FLOW } from '../../../ledger/ocean/gpu/palette';
+import { OCEAN_EXPOSURE, OCEAN_FLOW, OCEAN_ISOLATE } from '../../../ledger/ocean/gpu/palette';
+import { DT_DAYS } from '../../../ledger/ocean/grid';
 import { flowPhases } from '../../../ledger/ocean/flowPhase';
 import { createStepClock } from '../../../ledger/ocean/clock';
 import { createOceanDriver, REDUCED_MOTION_DAYS } from './oceanDriver';
@@ -57,7 +58,7 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5]) {
+function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5], isolate = 0) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
   gl.useProgram(prog);
@@ -66,8 +67,15 @@ function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5]) {
   gl.bindTexture(gl.TEXTURE_2D, sim ? sim.stateTexture() : tex.zero);
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, tex.static);
+  // The lit river's tracer on unit 2 (the state again when there is no sim:
+  // isolate is 0 then, so it is never read).
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, sim ? sim.tracerTexture() : tex.zero);
   gl.uniform1i(U.uState, 0);
   gl.uniform1i(U.uStatic, 1);
+  gl.uniform1i(U.uTracer, 2);
+  gl.uniform1f(U.uIsolate, sim ? isolate : 0);
+  gl.uniform1f(U.uDim, OCEAN_ISOLATE.dim);
   gl.uniform2f(U.uGrid, grid.nx, grid.ny);
   gl.uniform2f(U.uRes, gl.canvas.width, gl.canvas.height);
   gl.uniform1f(U.uTime, tsec);
@@ -238,6 +246,11 @@ export default function LedgerOcean({
   dischargeOfRef.current = dischargeOf;
 
   const pulseRef = useRef(NO_PULSE);
+  // Plume isolation: which source feeds the tracer (and at what pulse gain),
+  // how many spin-up steps it still owes, and the wall-clock isolate ramp.
+  const tracerRef = useRef({ src: null, gain: 1, spin: 0, stale: false });
+  const isoRef = useRef(0);
+  const tracerZeros = useMemo(() => new Float32Array(world.grid.n * 4), [world]);
 
   const drawVeins = (gl, now) => {
     const layer = veinsRef.current;
@@ -441,6 +454,56 @@ export default function LedgerOcean({
         pulseRef.current = next;
       }
     }
+    // Plume isolation (author ruling 2026-12-09): the tracer carries only the
+    // lit river's load — × its pulse gain, like its rows in the ocean — so the
+    // composite can keep that plume full and dim the rest. A new lit river
+    // restarts the tracer from zero and spins it up over a few frames
+    // (OCEAN_ISOLATE.spinUpDays); the composite never shows more of it than
+    // the ocean holds.
+    let tracerBusy = false;
+    if (sim) {
+      const id = activeRef.current.id;
+      const act = !id ? null : id === 'ghost' ? ghostRef.current : sourcesRef.current.find((x) => x.id === id) ?? null;
+      const tr = tracerRef.current;
+      const gain = act && pulseRef.current.src === act ? 1 + pulseRef.current.k : 1;
+      if (act !== tr.src || (act && gain !== tr.gain)) {
+        const fresh = act !== tr.src;
+        if (fresh) sim.setTracerEnabled(!!act);
+        const cells = [tr.src && fresh ? tr.src.cells : [], act ? act.cells : []];
+        const extra = act ? [scaledSource(act, gain)] : [];
+        if (act || tr.src) {
+          for (const [j0, rows] of sourceRowBands(world.grid, ...cells)) {
+            sim.setTracerSourceRows(j0, rows, packSourceRows(world.grid, world.mask.land, tracerZeros, extra, j0, rows));
+          }
+        }
+        if (fresh && act) sim.clearTracer();
+        tracerRef.current = {
+          src: act, gain, spin: fresh ? (act ? Math.round(OCEAN_ISOLATE.spinUpDays / DT_DAYS) : 0) : tr.spin,
+          stale: !!act || tr.stale,
+        };
+      }
+      const t = tracerRef.current;
+      if (t.src && t.spin > 0) {
+        const loaded = driver && driver.frameMs() > 20;
+        const n = Math.min(t.spin, loaded ? OCEAN_ISOLATE.spinUpStepsPerFrame / 2 : OCEAN_ISOLATE.spinUpStepsPerFrame);
+        sim.stepTracer(n);
+        t.spin -= n;
+        tracerBusy = t.spin > 0;
+        dirtyRef.current = true;
+      }
+      // Isolate ramp on wall time; held still (snapped) under reduced motion.
+      const target = t.src ? 1 : 0;
+      const before = isoRef.current;
+      isoRef.current = rm ? target
+        : before < target ? Math.min(target, before + (dt * 1000) / OCEAN_ISOLATE.rampMs)
+          : Math.max(target, before - (dt * 1000) / OCEAN_ISOLATE.rampMs);
+      if (isoRef.current !== before) dirtyRef.current = true;
+      // Faded out with nothing lit: the frozen tracer can go.
+      if (!t.src && t.stale && isoRef.current === 0) {
+        sim.clearTracer();
+        t.stale = false;
+      }
+    }
     let paintNow = true;
     if (rm) {
       if (driver && !warmRef.current) {
@@ -453,6 +516,7 @@ export default function LedgerOcean({
         paintNow = warmRef.current;
       } else {
         paintNow = dirtyRef.current;
+        if (tracerBusy) requestFrameRef.current();
       }
     } else if (driver && !hidden) {
       // Seal: ease the clock on wall time; feed the driver the exact mean
@@ -465,7 +529,7 @@ export default function LedgerOcean({
     if (paintNow) {
       // Flow texture phases on display days; held still under reduced motion.
       const flow = rm || !driver ? [0, 0.5] : flowPhases(driver.displayDays(), OCEAN_FLOW.spanDays);
-      paint(host, world.grid, texRef.current, sim, tsec, flow);
+      paint(host, world.grid, texRef.current, sim, tsec, flow, isoRef.current);
       drawParticles(host.gl, now);
       dirtyRef.current = false;
     }
@@ -510,6 +574,7 @@ export default function LedgerOcean({
         sim.setSources(sourceDataRef.current);
         uploadedRef.current = sourceDataRef.current;
         ghostUploadedRef.current = null;
+        tracerRef.current = { src: null, gain: 1, spin: 0, stale: false };
         simRef.current = sim;
         driverRef.current = createOceanDriver({ clock: createStepClock(), step: () => sim.step() });
         texRef.current = { static: sim.staticTexture(), zero: null };
@@ -763,6 +828,7 @@ export default function LedgerOcean({
         sealId={sealHash}
         width={width}
         height={height}
+        activeId={activeSourceId}
       />
     </div>
   );

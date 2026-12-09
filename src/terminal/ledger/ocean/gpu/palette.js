@@ -30,3 +30,11 @@ export const RIVER_PALETTE = {
 // (mean-preserving, so exposure is unchanged on average). scale: noise
 // frequency per grid cell.
 export const OCEAN_FLOW = { spanDays: 12, gain: 0.55, scale: 0.35 };
+
+// Plume isolation (author ruling 2026-12-09): while a river is lit, its own
+// plume (the tracer) stays at full strength and every other plume, the rest
+// of the void rim and the other verdict markers keep `dim` of their light.
+// rampMs: wall-clock fade in/out. spinUpDays: how far the tracer is run ahead
+// from zero when the lit river changes (3 × the 60-day nitrate e-fold);
+// spinUpStepsPerFrame: its per-frame step budget (halved under load).
+export const OCEAN_ISOLATE = { dim: 0.18, rampMs: 350, spinUpDays: 180, spinUpStepsPerFrame: 24 };

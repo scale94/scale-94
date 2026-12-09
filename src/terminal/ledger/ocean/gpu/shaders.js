@@ -203,6 +203,7 @@ export const SIM_PROGRAMS = {
 export const COMPOSITE_UNIFORMS = [
   'uState', 'uStatic', 'uGrid', 'uRes', 'uTime', 'uRef', 'uGain', 'uRim', 'uAberration',
   'uCellKm', 'uFlowPhase', 'uFlowGain', 'uFlowScale', 'uFlowSpanDays',
+  'uTracer', 'uIsolate', 'uDim',
 ];
 
 // Display composite (spec §1): per-channel log exposure, additive emission,
@@ -220,6 +221,9 @@ uniform vec2 uFlowPhase;    // the flow texture's two phases, half a cycle apart
 uniform float uFlowGain;    // emission swing about 1 (mean-preserving)
 uniform float uFlowScale;   // noise frequency per cell
 uniform float uFlowSpanDays;
+uniform sampler2D uTracer;  // unit 2: the lit river's own plume (same layout as uState)
+uniform float uIsolate;     // 0 = every plume as is; 1 = the lit plume full, the rest × uDim
+uniform float uDim;         // what the rest keeps while isolated (~0.18)
 
 const vec3 CRIMSON = vec3(1.0, 0.09, 0.20);
 const vec3 AMBER = vec3(1.0, 0.62, 0.0);
@@ -232,6 +236,12 @@ const vec3 COAST = vec3(0.08, 0.72, 0.65);
 vec4 stateAt(vec2 p) {
   Tap s = sample4(uState, p);
   return s.ok ? s.v : vec4(0.0);
+}
+
+// The lit river's share of the field at p, never more than the field holds.
+vec4 tracerAt(vec2 p, vec4 total) {
+  Tap s = sample4(uTracer, p);
+  return s.ok ? min(max(s.v, vec4(0.0)), total) : vec4(0.0);
 }
 
 float landAt(vec2 p) {
@@ -284,18 +294,38 @@ float flowAt(vec2 p) {
   return f;
 }
 
+// Emission at p. Isolated: the lit plume at full strength over the rest × uDim
+// (at uIsolate 0 this is exactly emission(intensity(total))).
+vec3 shadeAt(vec2 p) {
+  vec4 T = stateAt(p);
+  vec3 e = emission(intensity(T));
+  if (uIsolate <= 0.0) return e;
+  vec4 A = tracerAt(p, T);
+  vec3 iso = emission(intensity(A)) + uDim * emission(intensity(T - A));
+  return mix(e, iso, uIsolate);
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x / uRes.x * uGrid.x - 0.5, gl_FragCoord.y / uRes.y * uGrid.y - 0.5);
-  vec4 I = intensity(stateAt(p));
-  vec3 e = emission(I);
-  vec3 eR = emission(intensity(stateAt(p + vec2(uAberration, 0.0))));
-  vec3 eB = emission(intensity(stateAt(p - vec2(uAberration, 0.0))));
+  vec4 T0 = stateAt(p);
+  vec4 I = intensity(T0);
+  vec3 e = shadeAt(p);
+  vec3 eR = shadeAt(p + vec2(uAberration, 0.0));
+  vec3 eB = shadeAt(p - vec2(uAberration, 0.0));
   e = vec3(eR.r, e.g, eB.b);
   // Plumes show their current: heat and biology emission only, never land/coast/base.
   e *= max(0.0, 1.0 + uFlowGain * (2.0 * flowAt(p) - 1.0));
   float gx = intensity(stateAt(p + vec2(1.0, 0.0))).w - intensity(stateAt(p - vec2(1.0, 0.0))).w;
   float gy = intensity(stateAt(p + vec2(0.0, 1.0))).w - intensity(stateAt(p - vec2(0.0, 1.0))).w;
   float rim = smoothstep(0.05, 0.4, 0.5 * length(vec2(gx, gy))) * uRim;
+  // The void rim dims with the rest, except where the deficit is the lit river's.
+  if (uIsolate > 0.0) {
+    vec4 A0 = tracerAt(p, T0);
+    vec4 IA = intensity(A0);
+    float share = clamp(IA.w / max(I.w, 1e-4), 0.0, 1.0);
+    rim *= mix(1.0, uDim + (1.0 - uDim) * share, uIsolate);
+    I.x = mix(I.x, IA.x + uDim * intensity(T0 - A0).x, uIsolate);
+  }
   // The cyan void rim yields to heat so a hot mouth core stays crimson.
   vec3 col = BASE + tone(e) + rim * 0.35 * CYAN * exp(-I.x);
   float lf = landAt(p);
