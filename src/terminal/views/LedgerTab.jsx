@@ -108,7 +108,15 @@ export default function LedgerTab() {
   const [draft, setDraft] = useState(null);
   const draftCoalescer = useMemo(() => createFrameCoalescer(setDraft), []);
   useEffect(() => () => draftCoalescer.cancel(), [draftCoalescer]);
-  const handleDraftChange = useCallback((params) => draftCoalescer.push(params), [draftCoalescer]);
+  // A river picked on the map (LedgerOcean): a preset goes through the form like
+  // its button; any other river is lit here until the form changes.
+  const [pickedId, setPickedId] = useState(null);
+  const [presetRequest, setPresetRequest] = useState(null);
+  const handleDraftChange = useCallback((params) => {
+    setPickedId(null);
+    draftCoalescer.push(params);
+  }, [draftCoalescer]);
+  const clearPresetRequest = useCallback(() => setPresetRequest(null), []);
   const clearDraft = useCallback(() => {
     draftCoalescer.cancel();
     setDraft(null);
@@ -199,6 +207,7 @@ export default function LedgerTab() {
     setVerdicts(prev => [cascadeVerdict, ...prev]);
     setVerdictCount(prev => prev + 1);
     setLatestHash(cascadeVerdict.hash);
+    setPickedId(null);
     clearDraft();
     setSealHash(cascadeVerdict.hash);
     setView('archive');
@@ -215,13 +224,26 @@ export default function LedgerTab() {
 
   const handleSealDone = useCallback(() => setSealHash(null), []);
 
-  // The lit vein (river veins spec §2): the draft's river while drafting, else
-  // the verdict sealed this session (veto tone when it was refused).
+  const handleRiverPick = useCallback((id) => {
+    if (cascadeVerdict) return; // an audit is running: the form is away
+    if (!id.startsWith('preset:')) {
+      setPickedId(id);
+      return;
+    }
+    setPickedId(null);
+    setView('submit');
+    setPresetRequest({ key: id.slice('preset:'.length) });
+  }, [cascadeVerdict]);
+
+  // The lit vein (river veins spec §2): a picked river, else the draft's river
+  // while drafting, else the verdict sealed this session (veto tone when it was
+  // refused).
   const activeVein = useMemo(() => activeVeinFor({
+    picked: pickedId ? { id: pickedId, status: verdicts.find((v) => v.hash === pickedId)?.status } : null,
     draft: view === 'submit' ? draft : null,
     presets: ALL_AUDIT_PRESETS,
     sealedVerdict: latestHash ? verdicts.find((v) => v.hash === latestHash) ?? null : null,
-  }), [view, draft, latestHash, verdicts]);
+  }), [pickedId, view, draft, latestHash, verdicts]);
 
   const handleApiFetch = useCallback(async (lat, lon, source) => {
     setApiLoading(true);
@@ -286,6 +308,7 @@ export default function LedgerTab() {
             onSealDone={handleSealDone}
             activeSourceId={activeVein.id}
             activeTone={activeVein.tone}
+            onPickRiver={handleRiverPick}
           />
         )}
         {/* Vignette overlay — above the canvas, below the HUD (OceanHud zIndex 2) */}
@@ -414,6 +437,8 @@ export default function LedgerTab() {
               apiError={apiError}
               verdicts={verdicts}
               onDraftChange={handleDraftChange}
+              presetRequest={presetRequest}
+              onPresetRequestDone={clearPresetRequest}
             />
           )}
 

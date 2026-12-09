@@ -46,3 +46,14 @@ describe('veinStates', () => {
     expect(veinStates(rivers, { activeId: 'a', hoverId: 'a' }).get('a')).toBe('active');
   });
 });
+
+describe('activeVeinFor: a river picked on the map', () => {
+  it('beats the draft and the sealed verdict', () => {
+    expect(activeVeinFor({ picked: { id: 'catalog:x' }, draft: { lat: 48.31, lon: 14.29 }, presets: PRESETS, sealedVerdict: { hash: 'h', status: 'REJECTED' } }))
+      .toEqual({ id: 'catalog:x', tone: 'normal' });
+  });
+
+  it('a picked verdict that was refused keeps the veto tone', () => {
+    expect(activeVeinFor({ picked: { id: 'h9', status: 'EMERGENCY_VETO' } })).toEqual({ id: 'h9', tone: 'veto' });
+  });
+});

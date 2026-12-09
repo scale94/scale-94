@@ -14,6 +14,8 @@
 //   (key = generation) and the host rebuilt; the ocean restarts from T+0,
 //   because its state lived in GPU memory.
 // - Reduced motion: no running loop. The warm-up (800 steps, 16 per frame) starts once sourcesReady and chains its own frames; then one frame is held and repainted only on demand (resize, new source, ghost), never idled.
+// - Pick: a click or tap on a river course (or its ring) selects it through
+//   onPickRiver, and never also probes the water under it.
 // - Probe: a 1-texel float readback of the state, at most every
 //   PROBE_INTERVAL_MS of frame time; mouse hover on desktop, tap elsewhere
 //   (a touch that moves TAP_SLOP_PX or more is a scroll and does not probe).
@@ -48,12 +50,12 @@ import OceanHud from './OceanHud';
 import { FRAME_MS, WORLD_VIEW, basinView, easeInOut, lerpView, sameView, viewVec4 } from './camera';
 import {
   COMPACT_BELOW_PX, DEFAULT_COMPRESSION, FLARE_PX, PARTICLE_PX, PROBE_INTERVAL_MS, PROBE_TAP_HOLD_MS,
-  RING_TAP_RADIUS_PX, describeSites, formatProbe, nextCompression, pickSite, pointerToLonLat,
+  RING_TAP_RADIUS_PX, VEIN_HIT_PX, VEIN_TAP_RADIUS_PX, describeSites, formatProbe, nextCompression, pickSite, pointerToLonLat,
 } from './hudFormat';
 
 const CONTEXT_OPTIONS = { alpha: false, antialias: false, premultipliedAlpha: false };
 const NO_VERDICTS = [];
-const TAP_SLOP_PX = 8; // a touch that moves further is a scroll, not a probe tap
+const TAP_SLOP_PX = 8; // a press that moves further is a scroll or a drag, not a tap
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -147,6 +149,7 @@ export default function LedgerOcean({
   onFrame = null, // (simDays, displayDays): step-clock days, and the wall-time interpolated display days
   activeSourceId = null, // the lit vein (activeVein.activeVeinFor); null = every river at rest
   activeTone = 'normal', // 'normal' | 'veto'
+  onPickRiver = null, // (sourceId): a river clicked or tapped on the map
 }) {
   const canvasRef = useRef(null);
   const hudRef = useRef(null);
@@ -207,6 +210,8 @@ export default function LedgerOcean({
   dpsRef.current = dps;
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
+  const onPickRiverRef = useRef(onPickRiver);
+  onPickRiverRef.current = onPickRiver;
 
   const userSources = useMemo(() => verdictSources(verdicts, world.grid, world.mask), [world, verdicts]);
   const sources = useMemo(() => [...world.sources, ...userSources], [world, userSources]);
@@ -780,23 +785,26 @@ export default function LedgerOcean({
     hudRef.current?.setProbe(null);
   }, []);
 
-  // Hover: the vein within 6 css px of the mouse brightens (desktop only).
-  const hoverAt = useCallback((clientX, clientY) => {
+  // The nearest river course within radiusPx css px of the pointer, or null.
+  const veinAt = useCallback((clientX, clientY, radiusPx) => {
     const el = canvasRef.current;
     const built = veinBuiltRef.current.built;
-    let id = null;
-    if (el && built) {
-      const r = el.getBoundingClientRect();
-      const k = built.W / Math.max(1, r.width);
-      id = nearestVein(built, (clientX - r.left) * k, (clientY - r.top) * k, 6 * k)?.id ?? null;
-    }
+    if (!el || !built) return null;
+    const r = el.getBoundingClientRect();
+    const k = built.W / Math.max(1, r.width);
+    return nearestVein(built, (clientX - r.left) * k, (clientY - r.top) * k, radiusPx * k)?.id ?? null;
+  }, []);
+
+  // Hover: the vein under the mouse brightens (desktop only).
+  const hoverAt = useCallback((clientX, clientY) => {
+    const id = veinAt(clientX, clientY, VEIN_HIT_PX);
     if (id !== hoverRef.current) {
       hoverRef.current = id;
       setHoverId(id);
       dirtyRef.current = true; // a held reduced-motion frame repaints for the new state
       requestFrameRef.current();
     }
-  }, []);
+  }, [veinAt]);
 
   // A newly lit river releases the WORLD pin.
   useEffect(() => { setWorldPinned(false); }, [activeSourceId]);
@@ -841,6 +849,16 @@ export default function LedgerOcean({
 
   const showWorld = useCallback(() => setWorldPinned(true), []);
 
+  // A picked river: frame it again even if it is already lit and WORLD is
+  // pinned. A preset surfaces in the audit form (the owner's part); any other
+  // river has only its tooltip to show. The ghost is the draft itself.
+  const selectRiver = useCallback((id) => {
+    setWorldPinned(false);
+    if (id === 'ghost') return;
+    if (!id.startsWith('preset:')) hudRef.current?.openSite(id);
+    onPickRiverRef.current?.(id);
+  }, []);
+
   // A new lit vein repaints a held reduced-motion frame too.
   useEffect(() => {
     dirtyRef.current = true;
@@ -861,41 +879,45 @@ export default function LedgerOcean({
     setHoverId(null);
   }, [clearProbe]);
 
-  // Touch/pen: probe on a tap only, committed on pointerup, so a scroll that
-  // starts on the hero does not probe.
+  // Picks, and a touch/pen probe, commit on pointerup, so a scroll that starts
+  // on the hero does neither. Any press first closes an open tooltip.
   const onPointerDown = useCallback((e) => {
-    if (e.pointerType !== 'mouse') tapStartRef.current = { x: e.clientX, y: e.clientY };
+    tapStartRef.current = { x: e.clientX, y: e.clientY };
+    hudRef.current?.openSite(null);
   }, []);
 
   // Compact: the rings take no pointer events; a tap (or click) within
   // RING_TAP_RADIUS_PX of a ring centre opens the nearest ring's tooltip.
   // Dismissal is OceanHud's: any pointerdown closes an open compact tooltip,
-  // before this pointerup can reopen one. Returns whether a ring was hit.
+  // before this pointerup can reopen one. Returns the ring's source id, or null.
   const pickRing = useCallback((clientX, clientY) => {
     const el = canvasRef.current;
-    if (!el) return false;
+    if (!el) return null;
     const r = el.getBoundingClientRect();
     const id = pickSite(sitesRef.current, clientX - r.left, clientY - r.top, r.width, r.height, RING_TAP_RADIUS_PX, viewRef.current);
-    if (id === null) return false;
-    hudRef.current?.openSite(id);
-    return true;
+    if (id !== null) hudRef.current?.openSite(id);
+    return id;
   }, []);
 
   const onPointerUp = useCallback((e) => {
     const start = tapStartRef.current;
     tapStartRef.current = null;
-    if (e.pointerType === 'mouse') {
-      if (compactRef.current) pickRing(e.clientX, e.clientY);
+    const mouse = e.pointerType === 'mouse';
+    if (mouse ? e.button > 0 : !start) return;
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= TAP_SLOP_PX) return;
+    const ring = compactRef.current ? pickRing(e.clientX, e.clientY) : null;
+    const river = ring ?? veinAt(e.clientX, e.clientY, mouse ? VEIN_HIT_PX : VEIN_TAP_RADIUS_PX);
+    if (river !== null) {
+      clearTimeout(tapTimerRef.current);
+      clearProbe();
+      selectRiver(river);
       return;
     }
-    if (!start) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= TAP_SLOP_PX) return;
-    if (compactRef.current && pickRing(e.clientX, e.clientY)) return;
-    if (!probeAt(e.clientX, e.clientY)) return;
+    if (mouse || !probeAt(e.clientX, e.clientY)) return;
     requestFrameRef.current();
     clearTimeout(tapTimerRef.current);
     tapTimerRef.current = setTimeout(clearProbe, PROBE_TAP_HOLD_MS);
-  }, [probeAt, clearProbe, pickRing]);
+  }, [probeAt, clearProbe, pickRing, veinAt, selectRiver]);
 
   const cycleCompression = useCallback(() => setDps((d) => nextCompression(d)), []);
 
@@ -910,7 +932,7 @@ export default function LedgerOcean({
         onPointerLeave={onPointerLeave}
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
-        style={{ display: mode === 'unsupported' ? 'none' : 'block', width, height, touchAction: 'manipulation' }}
+        style={{ display: mode === 'unsupported' ? 'none' : 'block', width, height, touchAction: 'manipulation', cursor: hoverId ? 'pointer' : undefined }}
       />
       <OceanHud
         ref={hudRef}
@@ -927,6 +949,7 @@ export default function LedgerOcean({
         height={height}
         activeId={activeSourceId}
         view={view}
+        onPickSite={selectRiver}
         onWorld={view === WORLD_VIEW && camRef.current.to === WORLD_VIEW ? null : showWorld}
       />
     </div>

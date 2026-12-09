@@ -50,7 +50,7 @@ function SeverityDot({ paramKey, value }) {
   );
 }
 
-export default function SubmissionForm({ onSubmit, loading, apiData, onApiFetch, apiLoading, apiError, verdicts = [], onDraftChange = null }) {
+export default function SubmissionForm({ onSubmit, loading, apiData, onApiFetch, apiLoading, apiError, verdicts = [], onDraftChange = null, presetRequest = null, onPresetRequestDone = null }) {
   const [form, setForm] = useState({
     lat: apiData?.lat ?? '',
     lon: apiData?.lon ?? '',
@@ -132,6 +132,17 @@ export default function SubmissionForm({ onSubmit, loading, apiData, onApiFetch,
     }));
     setErrors([]);
   }, []);
+
+  // A preset river picked on the ocean map: the same act as its button. The
+  // owner clears the request, so a remount never re-applies it.
+  const presetDoneRef = useRef(onPresetRequestDone);
+  presetDoneRef.current = onPresetRequestDone;
+  useEffect(() => {
+    if (!presetRequest) return;
+    const preset = ALL_AUDIT_PRESETS.find((p) => p.key === presetRequest.key);
+    if (preset) applyPreset(preset);
+    presetDoneRef.current?.();
+  }, [presetRequest, applyPreset]);
 
   const handleSubmit = useCallback(() => {
     // Coordinates first (validateSubmission never looks at them): blank,

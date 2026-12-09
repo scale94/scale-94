@@ -112,6 +112,7 @@ const OceanHud = forwardRef(function OceanHud({
   activeId = null, // the lit river: every other ring and snap line keeps OCEAN_ISOLATE.dim of its light
   view = WORLD_VIEW, // the camera (camera.js): rings, ticks and snap lines follow it
   onWorld = null,    // shown as a WORLD button while framed: back to the whole map
+  onPickSite = null, // (id): a ring clicked, or activated from the keyboard
 }, ref) {
   const dimFor = (id) => (activeId && id !== activeId ? OCEAN_ISOLATE.dim : 1);
   const clockRef = useRef(null);
@@ -257,7 +258,7 @@ const OceanHud = forwardRef(function OceanHud({
               // Set, never toggle: a real tap/click arrives as mouseenter →
               // focus → click, and a toggle would clear what enter just opened.
               // Dismissal: blur or mouseleave (tapping elsewhere does both).
-              onClick={() => setFocus(s.id)}
+              onClick={() => { setFocus(s.id); onPickSite?.(s.id); }}
               style={{
                 position: 'absolute', left: `${left}%`, top: `${top}%`, width: ringPx, height: ringPx,
                 transform: 'translate(-50%, -50%)', padding: 0, border: 'none', background: 'transparent',

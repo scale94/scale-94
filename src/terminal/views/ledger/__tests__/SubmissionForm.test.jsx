@@ -138,3 +138,24 @@ describe('SubmissionForm coordinates at submit', () => {
     expect(input('bod').value).toBe('7');          // the rest of the entry is still pulled
   });
 });
+
+describe('SubmissionForm preset request (a preset river tapped on the map)', () => {
+  const danube = ALL_AUDIT_PRESETS.find((x) => x.key === 'danube');
+
+  it('applies the preset exactly as its button does, then reports it done', () => {
+    const onDraftChange = vi.fn();
+    const onDone = vi.fn();
+    const view = (request) => (
+      <SubmissionForm onSubmit={() => {}} loading={false} onDraftChange={onDraftChange} presetRequest={request} onPresetRequestDone={onDone} />
+    );
+    const r = render(view(null));
+    r.rerender(view({ key: 'danube' }));
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ lat: danube.lat, lon: danube.lon, bod: danube.bod }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a request already waiting when the form mounts', () => {
+    const { container } = render(<SubmissionForm onSubmit={() => {}} loading={false} presetRequest={{ key: 'danube' }} onPresetRequestDone={() => {}} />);
+    expect(container.querySelector('[data-field="lat"] input').value).toBe(String(danube.lat));
+  });
+});

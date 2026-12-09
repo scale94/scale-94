@@ -372,19 +372,6 @@ describe('LedgerOcean HUD integration', () => {
     const b = container.querySelector(`[data-site="${id}"]`);
     return [(parseFloat(b.style.left) / 100) * w, (parseFloat(b.style.top) / 100) * h];
   };
-  // The first point exactly 8 px from (x, y) on a 360×180 canvas (1 px per
-  // degree) that is an ocean cell, so the probe does a readback.
-  const waterAt8px = (x, y) => {
-    const { grid, mask } = getOceanWorld();
-    for (let a = 0; a < 360; a += 15) {
-      const px = x + 8 * Math.cos((a * Math.PI) / 180);
-      const py = y + 8 * Math.sin((a * Math.PI) / 180);
-      const { i, j } = grid.lonLatToCell(-180 + px, 90 - py);
-      if (!mask.land[grid.idx(i, j)]) return [px, py];
-    }
-    return null;
-  };
-
   it('on a phone, a tap at a ring centre opens its tooltip and does not probe', () => {
     const m = mountLive(<LedgerOcean width={360} height={180} />);
     const canvas = screen.getByLabelText(/Ledger ocean/);
@@ -399,17 +386,15 @@ describe('LedgerOcean HUD integration', () => {
     expect(m.container.querySelector('[data-hud="probe"]')).toBeNull();
   });
 
-  it('on a phone, a tap 8 px from a ring probes with a readback and dismisses an open tooltip', () => {
+  it('on a phone, a tap on open water probes with a readback and dismisses an open tooltip', () => {
     const m = mountLive(<LedgerOcean width={360} height={180} />);
     const canvas = screen.getByLabelText(/Ledger ocean/);
     canvas.getBoundingClientRect = () => ({ ...RECT, width: 360, height: 180, right: 360, bottom: 180 });
     const [x, y] = ringPx(m.container, 'preset:usa', 360, 180);
     tap(canvas, x, y);
     expect(m.container.querySelector('[data-hud="tooltip"]')).toBeTruthy();
-    const off = waterAt8px(x, y);
-    expect(off).not.toBeNull();
     const before = count('readPixels');
-    tap(canvas, off[0], off[1]);
+    tap(canvas, 50, 90);                                       // 130°W on the equator: no river near
     m.frames(1);
     expect(m.container.querySelector('[data-hud="tooltip"]')).toBeNull();
     expect(count('readPixels')).toBe(before + 1);
@@ -425,16 +410,16 @@ describe('LedgerOcean HUD integration', () => {
     expect(m.container.querySelector('[data-hud="tooltip"]').textContent).toContain('AMBIENT PRESET');
   });
 
-  it('on desktop, the rings take pointer events and a canvas tap near one only probes', () => {
+  it('on desktop, the rings take pointer events and a canvas tap well clear of any river only probes', () => {
     const m = mountLive(<LedgerOcean width={1024} height={512} />);
     const canvas = screen.getByLabelText(/Ledger ocean/);
     canvas.getBoundingClientRect = () => ({ ...RECT, width: 1024, height: 512, right: 1024, bottom: 512 });
     expect(m.container.querySelector('[data-site="preset:usa"]').style.pointerEvents).toBe('auto');
     const [x, y] = ringPx(m.container, 'preset:usa', 1024, 512);
-    tap(canvas, x, y);
+    tap(canvas, x, y - 40);
     m.frames(1);
     expect(m.container.querySelector('[data-hud="tooltip"]')).toBeNull();
-    // The site is inland (New Orleans): the probe reads LAND, but it probed.
+    // 14° inland of New Orleans: the probe reads LAND, but it probed.
     expect(m.container.querySelector('[data-hud="probe"]').textContent).toMatch(/°N .*°W · LAND$/);
   });
 
@@ -1093,5 +1078,91 @@ describe('LedgerOcean seal', () => {
     rec = installRecordingGL({ version: 2, extensions: FLOAT });
     render(<LedgerOcean width={512} height={256} />);
     expect(screen.getByRole('img', { name: /Ledger ocean/ })).toBeTruthy();
+  });
+});
+
+describe('LedgerOcean river picking', () => {
+  // 512 × 256 hero at the world view: css px of a lon/lat.
+  const at = (lon, lat) => ({ clientX: ((lon + 180) / 360) * 512, clientY: ((90 - lat) / 180) * 256 });
+  // A stretch of the Danube with no ring and no other river within reach.
+  const onDanube = () => {
+    const c = getOceanWorld().sources.find((x) => x.id === 'preset:danube').course;
+    return at((c[13][0] + c[14][0]) / 2, (c[13][1] + c[14][1]) / 2);
+  };
+  const OPEN_PACIFIC = at(-140, 0);
+  const press = (canvas, type, p, up = p) => {
+    act(() => { fireEvent.pointerDown(canvas, { pointerType: type, button: 0, ...p }); });
+    act(() => { fireEvent.pointerUp(canvas, { pointerType: type, button: 0, ...up }); });
+  };
+  const mountPick = (props = {}) => {
+    const onPickRiver = vi.fn();
+    const m = mountLive(<LedgerOcean width={512} height={256} onPickRiver={onPickRiver} {...props} />);
+    m.frames(2);
+    return { ...m, onPickRiver, canvas: oceanCanvas() };
+  };
+
+  it('a click on a course picks that river and does not probe the water under it', () => {
+    const m = mountPick();
+    const reads = count('readPixels');
+    press(m.canvas, 'mouse', onDanube());
+    m.frames(8);
+    expect(m.onPickRiver).toHaveBeenCalledWith('preset:danube');
+    expect(count('readPixels')).toBe(reads);
+    expect(m.container.querySelector('[data-hud="tooltip"]')).toBeNull();   // a preset surfaces in the form
+  });
+
+  it('a click on open water picks nothing', () => {
+    const m = mountPick();
+    press(m.canvas, 'mouse', OPEN_PACIFIC);
+    expect(m.onPickRiver).not.toHaveBeenCalled();
+  });
+
+  it('a fingertip 11 px off the course still picks it; a mouse that far off does not', () => {
+    const m = mountPick();
+    const p = onDanube();
+    const off = { clientX: p.clientX, clientY: p.clientY - 11 };
+    press(m.canvas, 'mouse', off);
+    expect(m.onPickRiver).not.toHaveBeenCalled();
+    press(m.canvas, 'touch', off);
+    expect(m.onPickRiver).toHaveBeenCalledWith('preset:danube');
+  });
+
+  it('a touch that scrolls from a river picks nothing', () => {
+    const m = mountPick();
+    const p = onDanube();
+    press(m.canvas, 'touch', p, { clientX: p.clientX, clientY: p.clientY + 40 });
+    expect(m.onPickRiver).not.toHaveBeenCalled();
+  });
+
+  it('shows a pointer cursor over a course only', () => {
+    const m = mountPick();
+    act(() => { fireEvent.pointerMove(m.canvas, { pointerType: 'mouse', ...onDanube() }); });
+    expect(m.canvas.style.cursor).toBe('pointer');
+    act(() => { fireEvent.pointerMove(m.canvas, { pointerType: 'mouse', ...OPEN_PACIFIC }); });
+    expect(m.canvas.style.cursor).toBe('');
+  });
+
+  it('picking a river with no preset opens its tooltip, which a press elsewhere closes', () => {
+    const m = mountPick({ verdicts: [V] });
+    const ring = m.container.querySelector('[data-site="h1"]');
+    act(() => { fireEvent.click(ring); });
+    expect(m.onPickRiver).toHaveBeenCalledWith('h1');
+    expect(m.container.querySelector('[data-hud="tooltip"]')).not.toBeNull();
+    press(m.canvas, 'mouse', OPEN_PACIFIC);
+    expect(m.container.querySelector('[data-hud="tooltip"]')).toBeNull();
+  });
+
+  it('picking the already lit river after WORLD frames its basin again', () => {
+    const m = mountPick({ activeSourceId: 'preset:danube' });
+    const settle = Math.ceil(CAMERA_MS / FRAME_MS) + 3;
+    const left = () => parseFloat(m.container.querySelector('[data-site="preset:brazil"]').style.left);
+    m.frames(settle);
+    const framed = left();
+    act(() => { m.container.querySelector('[data-hud="world"]').click(); });
+    m.frames(settle);
+    expect(left()).not.toBeCloseTo(framed, 0);
+    press(m.canvas, 'mouse', onDanube());
+    m.frames(settle);
+    expect(left()).toBeCloseTo(framed, 0);
   });
 });
