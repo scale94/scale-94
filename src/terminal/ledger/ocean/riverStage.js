@@ -147,6 +147,16 @@ export function fillParticles(rivers, phases, out) {
   return n;
 }
 
+// The lit vein's carrier through its parcels: the river's PARTICLES_PER_RIVER
+// parcels from index `first` (as fillParticles wrote them at `phase`) get
+// alpha × factorAt(course fraction, parcel index). Position and colour are untouched.
+export function pulseParcels(river, phase, out, first, factorAt) {
+  for (let p = 0; p < PARTICLES_PER_RIVER; p++) {
+    const f = parcelTime(p, phase, river.travelDays) / river.travelDays;
+    out[(first + p) * FLOATS_PER_PARTICLE + 5] *= factorAt(f, p);
+  }
+}
+
 // The seal flare: one white vertex at `frac` (clamped to 0..1) of the course,
 // written at parcel index `index`.
 export function writeFlare(river, frac, out, index) {

@@ -28,11 +28,11 @@ import { createOceanGpu } from '../../../ledger/ocean/gpu/oceanGpu';
 import { createParticleLayer } from '../../../ledger/ocean/gpu/particleLayer';
 import { createVeinLayer } from '../../../ledger/ocean/gpu/veinLayer';
 import { buildVeins, nearestVein } from '../../../ledger/ocean/veinGeometry';
-import { PULSE, PULSE_VETO, crestOffset, mouthPhase, mouthGain, bloomAt } from '../../../ledger/ocean/veinPulse';
+import { PULSE, PULSE_VETO, crestOffset, mouthPhase, mouthGain, bloomAt, parcelCarrier } from '../../../ledger/ocean/veinPulse';
 import { veinStates } from './activeVein';
 import { riverState } from '../../../ledger/ocean/kinetics';
 import {
-  prepareRiver, fillParticles, advanceParcelPhase, writeFlare, particleColor, GHOST_ALPHA, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE,
+  prepareRiver, fillParticles, advanceParcelPhase, writeFlare, particleColor, pulseParcels, GHOST_ALPHA, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE,
 } from '../../../ledger/ocean/riverStage';
 import { packSources, packSourceRows, sourceRowBands, scaledSource } from '../../../ledger/ocean/gpu/gpuData';
 import { verdictSources, buildSource, ghostSourceSpec } from '../../../ledger/ocean/sources';
@@ -98,6 +98,7 @@ function activeRiversOf(all, activeId) {
 // The plume pulse: which source's rows carry an extra k × its load.
 const NO_PULSE = Object.freeze({ src: null, k: 0, at: -Infinity });
 const PULSE_REWRITE_MS = 100;
+const LIT_PARCEL_SPACING_PX = 3; // device px of on-screen course per lit parcel
 // The `extra` sources for a row rewrite: the ghost, and the pulse's scaled copy.
 function rowExtras(ghost, pulse) {
   const out = ghost ? [ghost] : [];
@@ -308,7 +309,9 @@ export default function LedgerOcean({
     const col = particleColor(riverState(river.kernel, river.travelDays, river.hyd), river.sat, 1, new Float32Array(4), 0);
     const rgb = veto ? col.slice(0, 3).map((c, i) => c + (PULSE_VETO.tint[i] - c) * PULSE_VETO.tintMix) : col.slice(0, 3);
     const [lon, lat] = river.course[river.course.length - 1];
-    return { lon, lat, rgb, alpha: alpha * (river.alpha ?? 1), sizePx };
+    const p = veto ? PULSE_VETO : PULSE;
+    const carrier = { crest: crestOffset(now / 1000, hz), lambdaPx: rg.lambdaPx, base: p.base, amp: p.amp };
+    return { lon, lat, rgb, alpha: alpha * (river.alpha ?? 1), sizePx, coursePx: rg.coursePx, carrier };
   };
 
   const drawParticles = (gl, now) => {
@@ -351,6 +354,15 @@ export default function LedgerOcean({
     const fill = fillRef.current;
     if (frac !== null || bloom || dD > 0 || rivers !== fill.rivers || fill.activeId !== activeId) {
       const n = fillParticles(rivers, rivers.map((r) => phases.get(r.id) ?? 0), buf);
+      // The carrier runs through the lit parcels too, and they are thinned to
+      // about one per LIT_PARCEL_SPACING_PX of on-screen course: 256 stacked on
+      // a short course read as one solid band over the ribbon (Task 8 capture).
+      if (bloom) {
+        const { coursePx, carrier } = bloom;
+        const stride = Math.max(1, Math.round(PARTICLES_PER_RIVER / Math.max(1, coursePx / LIT_PARCEL_SPACING_PX)));
+        pulseParcels(rivers[0], phases.get(rivers[0].id) ?? 0, buf, 0,
+          (f, q) => (q % stride === 0 ? parcelCarrier(f * coursePx, carrier) : 0));
+      }
       let extra = n;
       if (frac !== null) writeFlare(flare.river, frac, buf, extra++);
       if (bloom) writeBloom(bloom, buf, extra++);

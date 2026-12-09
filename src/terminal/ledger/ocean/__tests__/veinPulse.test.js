@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PULSE, wavelengthPx, pulseAt, crestOffset, mouthPhase, mouthEnvelope, mouthGain,
-  bloomAt,
+  bloomAt, parcelCarrier,
 } from '../veinPulse';
 
 describe('vein pulse maths', () => {
@@ -52,5 +52,18 @@ describe('bloomAt', () => {
       expect(b.alpha).toBeLessThanOrEqual(prev.alpha);
       prev = b;
     }
+  });
+});
+
+describe('parcelCarrier', () => {
+  it('is near 1 just behind a crest and low in the trough: the GLSL carrier over (base + amp)', () => {
+    const lambda = 30;
+    const crest = 0.25;                       // x = fract(crest − s/λ); the front passes x = aa
+    const atCrest = parcelCarrier((crest - 1.5 / lambda) * lambda, { crest, lambdaPx: lambda });
+    expect(atCrest).toBeGreaterThan(0.8);
+    expect(atCrest).toBeLessThanOrEqual(1);
+    const trough = parcelCarrier((crest + 0.1) * lambda, { crest, lambdaPx: lambda });   // x = fract(−0.1) = 0.9
+    expect(trough).toBeCloseTo((PULSE.base + PULSE.amp * pulseAt(0.9, 1.5 / lambda)) / (PULSE.base + PULSE.amp), 6);
+    expect(trough).toBeLessThan(0.5);
   });
 });

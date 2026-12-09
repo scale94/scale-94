@@ -53,3 +53,14 @@ export function bloomAt(phase) {
   const [lo, hi] = MOUTH.bloomPx;
   return { sizePx: lo + (hi - lo) * env, alpha: env };
 }
+
+/**
+ * The carrier at arc position sPx as an opacity factor for the lit river's
+ * parcels: the GLSL carrier (base + amp·pulseAt) over its ceiling (base + amp),
+ * so parcels in a crest stay as the kinetics coloured them and troughs fade.
+ * Without it 256 parcels on a short course read as one solid band.
+ */
+export function parcelCarrier(sPx, { crest, lambdaPx, base = PULSE.base, amp = PULSE.amp, tail = PULSE.tail, aaPx = 1.5 }) {
+  const x = crest - sPx / lambdaPx;
+  return (base + amp * pulseAt(x - Math.floor(x), aaPx / lambdaPx, tail)) / (base + amp);
+}

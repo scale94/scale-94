@@ -15,6 +15,8 @@ import {
 } from '../../../../ledger/ocean/riverStage';
 import { flowPhases } from '../../../../ledger/ocean/flowPhase';
 import { OCEAN_FLOW } from '../../../../ledger/ocean/gpu/palette';
+import { PULSE } from '../../../../ledger/ocean/veinPulse';
+import { buildVeins } from '../../../../ledger/ocean/veinGeometry';
 import LedgerOcean from '../LedgerOcean';
 
 const FRAME_MS = 16;
@@ -650,6 +652,18 @@ describe('LedgerOcean plume pulse', () => {
   });
 });
 
+// Lit parcels: position and colour exactly as fillParticles wrote them; alpha
+// either 0 (thinned out) or scaled by the carrier, between its trough floor and
+// the kinetics alpha; parcel 0 is always kept.
+const CARRIER_FLOOR = PULSE.base / (PULSE.base + PULSE.amp) - 1e-3;
+function expectParcels(got, expected) {
+  expected.forEach((v, i) => {
+    if (i % FLOATS_PER_PARTICLE !== 5) { expect(got[i]).toBeCloseTo(v, 5); return; }
+    expect(got[i]).toBeLessThanOrEqual(v + 1e-6);
+    if (i === 5 || got[i] > 0) expect(got[i]).toBeGreaterThanOrEqual(v * CARRIER_FLOOR);
+  });
+}
+
 describe('LedgerOcean river stage', () => {
   it('draws no parcels at rest: every river is a vein hairline (author ruling 2026-12-09)', () => {
     const m = mountLive(<LedgerOcean width={1024} height={512} />);
@@ -678,7 +692,7 @@ describe('LedgerOcean river stage', () => {
     }), expected);
     const got = particleUploads().at(-1)[2];
     expect(got).toHaveLength(expected.length + FLOATS_PER_PARTICLE);   // + the mouth bloom vertex
-    expected.forEach((v, i) => expect(got[i]).toBeCloseTo(v, 5));
+    expectParcels(got, expected);
     // Sprite = visible diameter (css px × canvas/css = 1 in jsdom) + 1 device px AA margin each side.
     expect(rec.log).toContainEqual(['uniform1f', expect.stringMatching(/:uSize$/), PARTICLE_PX * 1 + 2]);
   });
@@ -745,6 +759,28 @@ describe('LedgerOcean river stage', () => {
     expect(pointDraws().filter((e) => e[3] === 1)).toHaveLength(0);
   });
 
+  it('runs the carrier through the lit parcels: crests keep their alpha, troughs fade, every frame', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(3);
+    const alphas = (up) => Array.from({ length: PARTICLES_PER_RIVER }, (_, q) => up[2][q * FLOATS_PER_PARTICLE + 5]);
+    const a = alphas(particleUploads().at(-1));
+    expect(Math.max(...a) / Math.min(...a)).toBeGreaterThan(2);
+    m.frames(4);
+    const b = alphas(particleUploads().at(-1));
+    expect(b).not.toEqual(a);                                    // the pattern moves on the wall clock
+  });
+
+  it('thins the lit parcels to about one per 3 device px of on-screen course: beads, not a tube', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(3);
+    const up = particleUploads().at(-1)[2];
+    const lit = Array.from({ length: PARTICLES_PER_RIVER }, (_, q) => up[q * FLOATS_PER_PARTICLE + 5]).filter((a) => a > 0).length;
+    const danube = getOceanWorld().sources.map((x) => prepareRiver(x)).find((r) => r && r.id === 'preset:danube');
+    const coursePx = buildVeins([danube], { width: 1024, height: 512 }).ranges[0].coursePx;
+    expect(lit).toBeGreaterThanOrEqual(Math.floor(coursePx / 6));
+    expect(lit).toBeLessThanOrEqual(Math.ceil(coursePx / 1.5));
+  });
+
   it('glides between sim steps: parcels move every frame on wall time with no step taken', () => {
     const sim = [];
     const disp = [];
@@ -762,7 +798,7 @@ describe('LedgerOcean river stage', () => {
     const rivers = getOceanWorld().sources.map((s) => prepareRiver(s)).filter((r) => r && r.id === 'preset:danube');
     const expected = new Float32Array(rivers.length * PARTICLES_PER_RIVER * FLOATS_PER_PARTICLE);
     fillParticles(rivers, rivers.map((r) => disp.at(-1) / Math.max(r.travelDays, MIN_CYCLE_S * 1)), expected);
-    expected.forEach((v, i) => expect(ups[9][2][i]).toBeCloseTo(v, 5));
+    expectParcels(ups[9][2], expected);
   });
 
   it('runs the ocean without parcels when the particle program fails to build', () => {

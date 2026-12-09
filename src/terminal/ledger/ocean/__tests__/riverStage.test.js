@@ -7,7 +7,7 @@ import { ALL_AUDIT_PRESETS } from '../../auditPresets';
 import { RIVER_PALETTE } from '../gpu/palette';
 import {
   PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE, MIN_CYCLE_S, cumulativeKm, coursePoint, courseTick,
-  prepareRiver, advanceParcelPhase, parcelTime, particleColor, fillParticles, writeFlare,
+  prepareRiver, advanceParcelPhase, parcelTime, particleColor, fillParticles, writeFlare, pulseParcels,
 } from '../riverStage';
 
 const L_COURSE = [[0, 0], [10, 0], [10, 10]];
@@ -176,5 +176,36 @@ describe('parcels', () => {
     expect(Array.from(out.slice(o + 2, o + 6))).toEqual([1, 1, 1, 1]);
     writeFlare(river, 7, out, 0);
     expect(out[0]).toBeCloseTo(10 / 180, 6);    // clamped to the mouth
+  });
+});
+
+describe('pulseParcels', () => {
+  it('scales each parcel’s alpha by the factor at its course fraction, nothing else', () => {
+    const p = ALL_AUDIT_PRESETS.find((x) => x.key === 'danube');
+    const river = prepareRiver(buildSource(presetSourceSpec(p), OCEAN_GRID, buildLandMask(OCEAN_GRID)));
+    const phase = 0.37;
+    const base = new Float32Array((PARTICLES_PER_RIVER + 3) * FLOATS_PER_PARTICLE);
+    const n = fillParticles([river], [phase], base);
+    const out = base.slice();
+    pulseParcels(river, phase, out, 0, (f) => f);
+    for (let q = 0; q < n; q++) {
+      const o = q * FLOATS_PER_PARTICLE;
+      const f = parcelTime(q, phase, river.travelDays) / river.travelDays;
+      for (let c = 0; c < 5; c++) expect(out[o + c]).toBe(base[o + c]);
+      expect(out[o + 5]).toBeCloseTo(base[o + 5] * f, 6);
+    }
+    expect(Array.from(out.subarray(n * FLOATS_PER_PARTICLE))).toEqual(Array.from(base.subarray(n * FLOATS_PER_PARTICLE)));
+  });
+});
+
+describe('pulseParcels index', () => {
+  it('passes each parcel’s index, so a stride can thin them', () => {
+    const p = ALL_AUDIT_PRESETS.find((x) => x.key === 'danube');
+    const river = prepareRiver(buildSource(presetSourceSpec(p), OCEAN_GRID, buildLandMask(OCEAN_GRID)));
+    const out = new Float32Array(PARTICLES_PER_RIVER * FLOATS_PER_PARTICLE);
+    fillParticles([river], [0], out);
+    pulseParcels(river, 0, out, 0, (_f, q) => (q % 4 === 0 ? 1 : 0));
+    const lit = Array.from({ length: PARTICLES_PER_RIVER }, (_, q) => out[q * FLOATS_PER_PARTICLE + 5]).filter((a) => a > 0);
+    expect(lit).toHaveLength(PARTICLES_PER_RIVER / 4);
   });
 });
