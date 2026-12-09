@@ -6,7 +6,9 @@
 
 export const WORLD_VIEW = Object.freeze({ cx: 0, cy: 0, span: 360 });
 export const FRAME_MS = 600;          // the ease between views, wall clock
-export const MIN_SPAN_DEG = 8;        // zoom floor: the ocean grid is 0.7°/cell, closer reads as blocks
+export const MIN_SPAN_DEG = 8;        // zoom floor for a river of some length: the ocean grid is 0.7°/cell
+export const SHORT_SPAN_DEG = 3;      // floor for a short river (author ruling 2026-12-09): its line is vector, only the plume cells coarsen
+export const SHORT_FLOOR_PER_DEG = 4; // the floor is 4× the course's own extent, between those two
 export const PLUME_PAD_DEG = 1.5;     // room kept around the mouth for the head of its plume …
 export const PLUME_PAD_PER_DECADE = 0.75; // … plus this per decade of discharge above 100 m³/s (the course leads the frame)
 export const FRAME_MARGIN = 0.12;     // of the framed box, on each side
@@ -16,8 +18,8 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const spanLat = (v) => v.span / ASPECT;
 
 /** Keep a view on the map: span in [MIN_SPAN_DEG, 360], latitude inside ±90°, longitude wraps at 360° only. */
-export function clampView({ cx, cy, span }) {
-  const s = clamp(span, MIN_SPAN_DEG, 360);
+export function clampView({ cx, cy, span }, floor = MIN_SPAN_DEG) {
+  const s = clamp(span, floor, 360);
   const halfLat = s / ASPECT / 2;
   return { cx: s >= 360 ? 0 : clamp(cx, -180 + s / 2, 180 - s / 2), cy: clamp(cy, -90 + halfLat, 90 - halfLat), span: s };
 }
@@ -32,22 +34,28 @@ export function basinView(course, dischargeM3s, { safe = { top: 0, bottom: 1 } }
   if (!Array.isArray(course) || course.length === 0) return WORLD_VIEW;
   const [mx, my] = course[course.length - 1];
   const q = Number.isFinite(dischargeM3s) && dischargeM3s > 0 ? dischargeM3s : 100;
-  const pad = PLUME_PAD_DEG + PLUME_PAD_PER_DECADE * Math.max(0, Math.log10(q / 100));
-  let x0 = mx - pad; let x1 = mx + pad; let y0 = my - pad; let y1 = my + pad;
+  let cx0 = mx; let cx1 = mx; let cy0 = my; let cy1 = my;
   for (const [lon, lat] of course) {
-    x0 = Math.min(x0, lon); x1 = Math.max(x1, lon);
-    y0 = Math.min(y0, lat); y1 = Math.max(y1, lat);
+    cx0 = Math.min(cx0, lon); cx1 = Math.max(cx1, lon);
+    cy0 = Math.min(cy0, lat); cy1 = Math.max(cy1, lat);
   }
+  // A short river (Blue Eye, ~25 km) gets a closer floor and a plume margin
+  // no wider than its own extent, so its course fills the frame.
+  const extent = Math.max(cx1 - cx0, cy1 - cy0);
+  const floor = clamp(extent * SHORT_FLOOR_PER_DEG, SHORT_SPAN_DEG, MIN_SPAN_DEG);
+  const pad = Math.min(PLUME_PAD_DEG + PLUME_PAD_PER_DECADE * Math.max(0, Math.log10(q / 100)), Math.max(0.5, extent));
+  const x0 = Math.min(cx0, mx - pad); const x1 = Math.max(cx1, mx + pad);
+  const y0 = Math.min(cy0, my - pad); const y1 = Math.max(cy1, my + pad);
   const w = (x1 - x0) * (1 + 2 * FRAME_MARGIN);
   const h = (y1 - y0) * (1 + 2 * FRAME_MARGIN);
   const band = clamp(safe.bottom - safe.top, 0.25, 1);
   // The box's height must fit the band: band × span / 2 ≥ h.
-  const span = clamp(Math.max(w, (h * ASPECT) / band), MIN_SPAN_DEG, 360);
+  const span = clamp(Math.max(w, (h * ASPECT) / band), floor, 360);
   // Centre the box in the band: the band's middle sits (0.5 − mid) of the
   // view's height above the view's centre.
   const mid = (safe.top + safe.bottom) / 2;
   const cy = (y0 + y1) / 2 - (0.5 - mid) * (span / ASPECT);
-  return clampView({ cx: (x0 + x1) / 2, cy, span });
+  return clampView({ cx: (x0 + x1) / 2, cy, span }, floor);
 }
 
 /** Ease in-out (cubic), t in [0, 1]. */

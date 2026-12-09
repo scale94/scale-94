@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WORLD_VIEW, MIN_SPAN_DEG, basinView, clampView, lerpView, easeInOut, project, unproject, toPct, viewBox, viewVec4,
+  WORLD_VIEW, MIN_SPAN_DEG, SHORT_SPAN_DEG, basinView, clampView, lerpView, easeInOut, project, unproject, toPct, viewBox, viewVec4,
 } from '../camera';
 import { lonLatToPct } from '../hudFormat';
 import { RIVERS } from '../../../../ledger/ocean/riverCourses';
@@ -26,7 +26,7 @@ describe('camera', () => {
   it.each(Object.keys(RIVERS))('frames the whole %s course inside the view, never under the floor', (key) => {
     const r = RIVERS[key];
     const v = basinView(r.course, r.dischargeM3s);
-    expect(v.span).toBeGreaterThanOrEqual(MIN_SPAN_DEG);
+    expect(v.span).toBeGreaterThanOrEqual(SHORT_SPAN_DEG);
     for (const [lon, lat] of r.course) {
       const { left, top } = toPct(lon, lat, v);
       expect(left).toBeGreaterThan(0); expect(left).toBeLessThan(100);
@@ -67,3 +67,19 @@ describe('camera', () => {
     expect(easeInOut(0)).toBe(0); expect(easeInOut(1)).toBe(1); expect(easeInOut(0.5)).toBeCloseTo(0.5, 12);
   });
 });
+
+describe('short rivers', () => {
+  it('frame a ~25 km course down to the short floor, a long one stays at 8°', async () => {
+    const { RIVERS } = await import('../../../../ledger/ocean/riverCourses');
+    const short = basinView(RIVERS.mercury.course, RIVERS.mercury.dischargeM3s);
+    expect(short.span).toBeGreaterThanOrEqual(SHORT_SPAN_DEG);
+    expect(short.span).toBeLessThan(4);
+    const long = basinView(RIVERS.brazil.course, RIVERS.brazil.dischargeM3s);
+    expect(long.span).toBeGreaterThanOrEqual(MIN_SPAN_DEG);
+    for (const [lon, lat] of RIVERS.mercury.course) {
+      expect(Math.abs(lon - short.cx)).toBeLessThan(short.span / 2);
+      expect(Math.abs(lat - short.cy)).toBeLessThan(short.span / 4);
+    }
+  });
+});
+
