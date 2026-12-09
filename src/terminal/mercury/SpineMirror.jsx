@@ -54,12 +54,12 @@ export default function SpineMirror({ spine, armed = false, onNavigate }) {
               aria-label={label}
               onClick={() => onNavigate?.(v.tab)}
               style={{ borderLeft: `2px solid ${lit}`, ...sweep }}
-              className="group w-full flex gap-3 items-baseline bg-transparent border-0 p-0 pl-2 text-left font-mono text-[10px] cursor-pointer"
+              className="group w-full flex flex-wrap gap-x-3 items-baseline bg-transparent border-0 p-0 pl-2 text-left font-mono text-[10px] cursor-pointer"
             >
               <span aria-hidden="true" className={marked ? 'text-amber-300' : 'text-zinc-700'}>
                 {marked ? `Some(${shown})` : 'None'}
               </span>
-              <span aria-hidden="true" className="text-zinc-600">{`// ${v.field}`}</span>
+              <span aria-hidden="true" className="text-zinc-600 whitespace-nowrap">{`// ${v.field}`}</span>
               {marked ? (
                 <span aria-hidden="true" className="ml-auto whitespace-nowrap" style={{ color: lit, ...sweep }}>
                   {`✦ marked at /${v.label.toUpperCase()}`}

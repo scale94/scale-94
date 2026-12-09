@@ -36,7 +36,8 @@ export default function CosmosRegistry() {
         }} />
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+      {/* nth-of-type, not nth-child: a fresh card also emits a <style> sibling. */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:[&>div:last-of-type:nth-of-type(odd)]:col-span-2">
         {REGISTRY_CATEGORIES.map(cat => (
           <RegistryCard key={cat.id} category={cat} totals={totals} />
         ))}

@@ -20,7 +20,8 @@ export default function RegistryCard({ category, totals }) {
   const t = totals[category.id] ?? {};
   const last  = lastLine(t);
   const state = stateLine(t);
-  const isFresh = t.lastTs && (Date.now() - t.lastTs) < 8000;
+  // Boolean on purpose: an untouched category has lastTs 0, and `{0 && …}` prints a "0" that takes a grid cell.
+  const isFresh = Boolean(t.lastTs) && (Date.now() - t.lastTs) < 8000;
   const isDim   = !t.lastTs || (Date.now() - t.lastTs) > 30000;
 
   return (
