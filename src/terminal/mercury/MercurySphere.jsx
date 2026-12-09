@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { Vector2 } from 'three';
+import { createOrbitAaMaterial, createRibbonGeometry, createDotGeometry, ringPoints } from './orbitAa';
 import { THREAD_VISIBLE_MIN, threadTargetOpacity, easeThread, threadPhase } from './threadMath';
 import { Html } from '@react-three/drei';
 import { ORBIT_NODES, ORBIT_RADIUS, orbitPrecessionAngle, nodePosition } from './orbitNodes';
@@ -60,7 +62,6 @@ export default function MercurySphere({
   isMobile = false,
 }) {
   const ringRef = useRef();
-  const threadMatRef = useRef();
   const threadMeshRef = useRef();
   const lastLitRef = useRef(null);
   // a portrait phone puts the triggers in the canvas corners (planet/phoneLayout.js): no ring, no precession there
@@ -73,18 +74,49 @@ export default function MercurySphere({
   const litPhase = activePhase; // null in neutral: no node lit
   if (litPhase) lastLitRef.current = litPhase;
 
+  // Orbit geometry with /LUNAR's edge smoothing (orbitAa.js); one drawing-buffer size for all of it.
+  const aa = useMemo(() => {
+    const resolution = { value: new Vector2(1, 1) };
+    return {
+      resolution,
+      ring: createRibbonGeometry(ringPoints(ORBIT_RADIUS, 80), () => 0.008),
+      ringMat: createOrbitAaMaterial({ color: '#ffffff', opacity: 0.12, resolution }),
+      threadMat: createOrbitAaMaterial({ color: '#d0d0d0', opacity: 0, resolution }),
+      dot: createDotGeometry(0.028),
+      dotMats: Object.fromEntries(ORBIT_NODES.map(({ phase, color }) => [phase, createOrbitAaMaterial({ color, resolution, dot: true })])),
+    };
+  }, []);
+  useEffect(() => () => {
+    for (const o of [aa.ring, aa.ringMat, aa.threadMat, aa.dot, ...Object.values(aa.dotMats)]) o.dispose();
+  }, [aa]);
+  for (const [phase, mat] of Object.entries(aa.dotMats)) mat.uniforms.opacity.value = phase === litPhase ? 1.0 : 0.45;
+
+  // The thread runs planet → lit node, around its own midpoint, wider at the node.
+  const litThread = threadPhase(litPhase, lastLitRef.current);
+  const thread = useMemo(() => {
+    const litNode = ORBIT_NODES.find(n => n.phase === litThread);
+    if (!litNode) return null;
+    // the group's own rotation is the precession (0 in corners), so the ring end is the unprecessed node
+    const [endX, endY] = nodePosition(litNode, 0, layout);
+    const points = Array.from({ length: 9 }, (_, i) => [endX * (i / 8 - 0.5), endY * (i / 8 - 0.5), 0]);
+    return { mid: [endX / 2, endY / 2, 0], geometry: createRibbonGeometry(points, (f) => 0.004 + 0.012 * f) };
+  }, [litThread, layout]);
+  useEffect(() => () => thread?.geometry.dispose(), [thread]);
+
   // The planet itself is MercuryPlanet (raw shader, real Sun). This component
   // keeps the orbit ring, the mercury thread and the element handles.
   // The thread rests at 35 % and is full strength only while its element spins up; it eases there so nothing pops.
   const threadTarget = threadTargetOpacity(activeFade, transitionState);
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, gl }, delta) => {
+    gl.getDrawingBufferSize(aa.resolution.value);
     if (ringRef.current) {
       ringRef.current.rotation.z = corners ? 0 : orbitPrecessionAngle(clock.elapsedTime);
     }
-    const mat = threadMatRef.current;
-    if (mat) {
+    const mat = aa.threadMat;
+    if (threadMeshRef.current) {
       mat.opacity = easeThread(mat.opacity, threadTarget, delta);
-      if (threadMeshRef.current) threadMeshRef.current.visible = mat.opacity > THREAD_VISIBLE_MIN;
+      mat.uniforms.opacity.value = mat.opacity;
+      threadMeshRef.current.visible = mat.opacity > THREAD_VISIBLE_MIN;
     }
   });
 
@@ -93,36 +125,18 @@ export default function MercurySphere({
 
       {/* Orbit ring — precesses via rotation.z in useFrame */}
       <group ref={ringRef}>
-        {/* Dashed ring drawn as thin torus (not in the corner layout: the triggers are off it) */}
+        {/* Thin ring (not in the corner layout: the triggers are off it). No depth write: seen edge-on its near half
+            crosses the planet, and a written depth there punched a dark line through the planet and clipped the
+            visitors drawn after it */}
         {!corners && (
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[ORBIT_RADIUS, 0.004, 8, 80]} />
-            {/* no depth write: seen edge-on its near half crosses the planet, and a written depth there punched a dark line
-                through the planet and clipped the visitors drawn after it */}
-            <meshBasicMaterial color="#ffffff" transparent opacity={0.12} depthWrite={false} />
-          </mesh>
+          <mesh geometry={aa.ring} material={aa.ringMat} frustumCulled={false} />
         )}
 
-        {/* Mercury thread — to the lit node, fading with its element */}
-        {threadPhase(litPhase, lastLitRef.current) && (() => {
-          const litNode = ORBIT_NODES.find(n => n.phase === threadPhase(litPhase, lastLitRef.current));
-          if (!litNode) return null;
-          // the group's own rotation is the precession (0 in corners), so the ring end is the unprecessed node
-          const [endX, endY] = nodePosition(litNode, 0, layout);
-          const midX = endX / 2;
-          const midY = endY / 2;
-          const length = Math.sqrt(endX * endX + endY * endY);
-          const angle  = Math.atan2(endY, endX);
-          return (
-            // cylinderGeometry runs along +Y: turn it by angle − π/2 so it lies ALONG planet → node (rotating by angle laid it
-            // across that line: a bar beside the planet, author 2026-10-08). No depth write, like the ring: a written depth
-            // made the later gas fog fail along it, so the thread showed the black background as a dark bar.
-            <mesh ref={threadMeshRef} visible={false} position={[midX, midY, 0]} rotation={[0, 0, angle - Math.PI / 2]}>
-              <cylinderGeometry args={[0.008, 0.002, length, 6]} />
-              <meshBasicMaterial ref={threadMatRef} color="#d0d0d0" transparent opacity={0} depthWrite={false} />
-            </mesh>
-          );
-        })()}
+        {/* Mercury thread — to the lit node, fading with its element. No depth write, like the ring: a written depth
+            made the later gas fog fail along it, so the thread showed the black background as a dark bar. */}
+        {thread && (
+          <mesh ref={threadMeshRef} visible={false} position={thread.mid} geometry={thread.geometry} material={aa.threadMat} frustumCulled={false} />
+        )}
 
         {/* Orbit nodes */}
         {ORBIT_NODES.map(({ phase, angle, color, element, glyph }) => {
@@ -135,14 +149,7 @@ export default function MercurySphere({
           return (
             <group key={phase} position={[x, y, 0]}>
               {/* 3D anchor: a pin-point on the orbit, not a disc behind the glyph (author 2026-10-08: no enclosures) */}
-              <mesh>
-                <sphereGeometry args={[0.014, 12, 12]} />
-                <meshBasicMaterial
-                  color={color}
-                  transparent
-                  opacity={isLit ? 1.0 : 0.45}
-                />
-              </mesh>
+              <mesh geometry={aa.dot} material={aa.dotMats[phase]} frustumCulled={false} />
               {/* Elemental handle */}
               <Html center>
                 <div

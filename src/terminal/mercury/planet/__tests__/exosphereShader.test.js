@@ -39,6 +39,28 @@ describe('exosphereShader', () => {
   });
 });
 
+// The planet's depth decides what the glow may fill. A per-pixel cut here overrides the planet's smoothed
+// edge: part-covered pixels lose the glow and the limb turns into a hard staircase (author, 2026-12-10).
+describe('exosphere at the limb: the glow runs under the planet edge', () => {
+  it('the halo holds its limb value inside the sphere instead of dropping to zero', () => {
+    const { fs } = buildExosphereShader({ steps: 8 });
+    expect(fs).toContain('float b = max(length(ro - rd * bq), uCoreR * 1.00001);');
+  });
+
+  it('the tail march is not clipped at the sphere', () => {
+    const { fs } = buildExosphereShader({ steps: 8 });
+    expect(fs).not.toContain('tF = min(tF, tS)');
+  });
+
+  it('blended-rim path (phones): the glow takes only what the planet edge leaves open', () => {
+    const { fs } = buildExosphereShader({ steps: 8 });
+    const rim = fs.match(/#ifdef BLEND_RIM([\s\S]*?)#endif/)?.[1] ?? '';
+    expect(rim).toContain('clamp(disc / max(fwidth(disc), 1e-6) + 0.5, 0.0, 1.0)');
+    expect(rim).toContain('srgb *= open;');
+    expect(rim).toContain('tailA *= open;');
+  });
+});
+
 describe('exosphere option 2: dims the backdrop along the tail, then adds amber', () => {
   it('premultiplied "over": src ONE, dst ONE_MINUS_SRC_ALPHA, additive equation, no depth write', () => {
     expect(EXO_MATERIAL.transparent).toBe(true);

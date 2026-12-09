@@ -791,6 +791,9 @@ void main() {
 
   vec4 clip = projectionMatrix * viewMatrix * vec4(hit, 1.0);
   gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
+#ifdef BLEND_RIM
+  if (coverage < 1.0) gl_FragDepth = 1.0; // a blended rim pixel hides nothing: the glow behind still fills it
+#endif
 
   float cosLat = max(cos(lat), 0.02);
   vec3 east = vec3(-sin(lon), 0.0, -cos(lon));

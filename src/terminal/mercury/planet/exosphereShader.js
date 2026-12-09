@@ -127,7 +127,9 @@ void main() {
 
   // Halo columns: closed form along the whole line of sight (one back face per pixel).
   float bq = dot(ro, rd);
-  float b = length(ro - rd * bq);
+  // Inside the sphere the columns hold their limb value: the planet's depth hides what it covers, sample by
+  // sample, so the glow must not cut itself per pixel (that turned the planet's smoothed edge into stairs).
+  float b = max(length(ro - rd * bq), uCoreR * 1.00001);
   vec3 col = (NA_HALO_GAIN * uTailB * haloColumn(b, H_NA)) * NA_COL
            + (HG_GAIN * uCoverage * haloColumn(b, H_HG)) * HG_COL;
 
@@ -141,8 +143,6 @@ void main() {
     vec3 tmin = min(t0, t1), tmax = max(t0, t1);
     float tN = max(max(max(tmin.x, tmin.y), tmin.z), 0.0);
     float tF = min(min(tmax.x, tmax.y), tmax.z);
-    float disc = bq * bq - (dot(ro, ro) - uCoreR * uCoreR);
-    if (disc > 0.0) { float tS = -bq - sqrt(disc); if (tS > 0.0) tF = min(tF, tS); }
     if (tF > tN) {
       float dt = (tF - tN) / float(EXO_STEPS);
       float j = hash13(vec3(gl_FragCoord.xy, fract(uExoTime) * 61.0));
@@ -158,6 +158,14 @@ void main() {
   float tailA = 1.0 - exp(-EXO_DIM * tailE);
   vec3 srgb = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), col));
   float dith = (fract(sin(dot(gl_FragCoord.xy + fract(uExoTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+#ifdef BLEND_RIM
+  // No multisampling: the planet blends its rim and leaves far depth there, so the glow takes only the
+  // share the edge leaves open (the planet's own coverage ramp, on the still sphere).
+  float disc = bq * bq - (dot(ro, ro) - uCoreR * uCoreR);
+  float open = 1.0 - clamp(disc / max(fwidth(disc), 1e-6) + 0.5, 0.0, 1.0);
+  srgb *= open;
+  tailA *= open;
+#endif
   // the dim is dithered too (no 8-bit contours on the backdrop); off the tail alpha stays exactly 0
   float alpha = tailA > 0.0 ? clamp(tailA + dith, 0.0, 1.0) : 0.0;
   fragColor = vec4(srgb + dith, alpha);

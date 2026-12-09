@@ -12,7 +12,7 @@ import { TAIL_AXIS, exoBox } from './planet/mercuryExosphere';
 import { TIERS } from './planet/planetQuality';
 import { PLANET_TUNE, R_SCENE } from './planet/planetLook';
 
-export default function MercuryExosphere({ exo, tier = 'full' }) {
+export default function MercuryExosphere({ exo, tier = 'full', isMobile = false }) {
   const steps = TIERS[tier].exoSteps;
   const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
   const shader = useMemo(() => buildExosphereShader({ steps }), [steps]);
@@ -21,6 +21,7 @@ export default function MercuryExosphere({ exo, tier = 'full' }) {
     vertexShader: shader.vs,
     fragmentShader: shader.fs,
     ...EXO_MATERIAL,
+    defines: isMobile ? { BLEND_RIM: 1 } : {}, // the same switch as the planet's rim (no MSAA on phones)
     uniforms: {
       uWorldToBox: { value: new THREE.Matrix4() },
       uTailAxis: { value: new THREE.Vector3(...TAIL_AXIS) },
@@ -31,7 +32,7 @@ export default function MercuryExosphere({ exo, tier = 'full' }) {
       uExoGain: { value: PLANET_TUNE.exoGain },
       uCoreR: { value: exo.coreR ?? R_SCENE },
     },
-  }), [shader, exo]);
+  }), [shader, exo, isMobile]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
 

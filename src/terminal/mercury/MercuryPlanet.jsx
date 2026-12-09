@@ -346,7 +346,10 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     glslVersion: THREE.GLSL3,
     vertexShader: shader.vs,
     fragmentShader: shader.fs,
-    alphaToCoverage: !isMobile,
+    // The rim's coverage (fragColor.a): desktop resolves it with MSAA. The phone canvas has none, so
+    // there it is alpha-blended like /LUNAR's limb. CustomBlending without `transparent` keeps the
+    // planet in the opaque pass, drawn over the cleared black.
+    ...(isMobile ? { blending: THREE.CustomBlending, defines: { BLEND_RIM: 1 } } : { alphaToCoverage: true }),
     uniforms: {
       uAlbedo: { value: null },
       uDem: { value: null },
@@ -825,7 +828,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
       <mesh geometry={geometry} material={material} frustumCulled={false} />
       <mesh ref={field.meshRef} geometry={field.geometry} material={field.material} renderOrder={field.renderOrder} frustumCulled={false} visible={false} />
       <mesh ref={visField.meshRef} geometry={visField.geometry} material={visField.material} renderOrder={visField.renderOrder} frustumCulled={false} visible={false} />
-      <MercuryExosphere exo={exo} tier={tier} />
+      <MercuryExosphere exo={exo} tier={tier} isMobile={isMobile} />
       <points geometry={beads.geometry} material={beads.material} renderOrder={beads.renderOrder} frustumCulled={false} />
     </>
   );
