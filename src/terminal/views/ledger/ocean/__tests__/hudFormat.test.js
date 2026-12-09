@@ -119,8 +119,10 @@ describe('sites', () => {
       }
       expect(sized.find((x) => x.id === s.id).courseCssPx).toBeCloseTo(px, 9);
     }
-    // Yangtze: 0.4681° of longitude → 1.33 px at 1024 wide; Danube is far longer than a ring.
-    expect(sized.find((x) => x.id === 'preset:yangtze').courseCssPx).toBeCloseTo((0.4681 / 360) * 1024, 2);
+    // Short estuary reaches stay a few px at world scale (basin framing zooms them);
+    // Brazil (Fundão → sea) and the Danube are far longer than a ring.
+    expect(sized.find((x) => x.id === 'preset:yangtze').courseCssPx).toBeLessThan(3);
+    expect(sized.find((x) => x.id === 'preset:brazil').courseCssPx).toBeGreaterThan(12);
     expect(sized.find((x) => x.id === 'preset:danube').courseCssPx).toBeGreaterThan(50);
     // Scales with the hero.
     const half = describeSites(all, [V], null, { width: 512, height: 256 });

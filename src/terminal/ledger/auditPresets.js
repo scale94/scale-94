@@ -10,7 +10,8 @@ export const AUDIT_PRESETS = [
     label: 'MERCURY',
     tone: 'safe',
     siteName: 'Syri i Kaltër (Blue Eye spring), Albania',
-    lat: 39.9269, lon: 20.0088,
+    // 2026-12-09: was 39.9269, 20.0088 — ~16 km west of the spring, off the Bistricë.
+    lat: 39.9237, lon: 20.1925,
     temp: 11, do: 11.5, bod: 1, dt: 0, epi: 1.2, nitrate: 2, flow: 48,
   },
   {
@@ -33,8 +34,11 @@ export const AUDIT_PRESETS = [
     key: 'brazil',
     label: 'BRAZIL',
     tone: 'stress',
-    siteName: 'Rio Doce estuary at Regência, Brazil (post-2015 Mariana dam disaster)',
-    lat: -19.78, lon: -39.74,
+    // 2026-12-09 (author ruling): the site moves upstream to the Fundão dam
+    // breach — the spill is the story; the old -19.78, -39.74 sat offshore of
+    // Regência. Kernel inputs unchanged; the modelled profile runs 663 km.
+    siteName: 'Fundão tailings dam breach, Mariana → Rio Doce, Brazil (2015)',
+    lat: -20.2314, lon: -43.4425,
     temp: 26, do: 4.5, bod: 35, dt: 2, epi: 4.5, nitrate: 25, flow: 22,
   },
   {

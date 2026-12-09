@@ -30,6 +30,21 @@ describe('RIVERS', () => {
     }
   });
 
+  // 2026-12-09 ruling: no two-point stubs — every preset draws an inland course.
+  it.each(PRESETS)('%s traces a multi-point inland course', (key) => {
+    expect(RIVERS[key].course.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('traces Brazil from the Fundão breach ~663 km to the Doce mouth, on land', () => {
+    const r = RIVERS.brazil;
+    expect(r.course[0]).toEqual([-43.4425, -20.2314]);
+    expect(r.course.at(-1)).toEqual([-39.8147, -19.6558]);
+    expect(r.riverKm).toBeCloseTo(663.2, 1);
+    expect(r.sources.riverKm.startsWith('UNVERIFIED')).toBe(false);
+    const { i, j } = grid.lonLatToCell(r.course[0][0], r.course[0][1]);
+    expect(mask.land[grid.idx(i, j)]).toBe(1); // the site is inland, not offshore
+  });
+
   it('flags Hamhung as unverified', () => {
     expect(RIVERS.north_korea.sources.course.startsWith('UNVERIFIED')).toBe(true);
     expect(RIVERS.north_korea.sources.dischargeM3s.startsWith('UNVERIFIED')).toBe(true);

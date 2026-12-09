@@ -7,11 +7,16 @@
 
 export const RIVERS = {
   mercury: {
-    course: [[20.0088, 39.9269], [20.0311, 39.8439]],
+    course: [
+      [20.1925, 39.9237], [20.16, 39.905], [20.12, 39.885], [20.08, 39.87],
+      [20.05, 39.855], [20.0311, 39.8439],
+    ],
+    riverKm: 25,
     dischargeM3s: 50,
     manning: { n: 0.035, R: 1.5, S: 0.001 },
     sources: {
-      course: 'Blue Eye spring → Bistricë mouth 39°50′38″N 20°1′52″E (Wikipedia, "Bistrica (Ionian Sea)"); straight site→mouth approximation, not traced',
+      course: 'UNVERIFIED — the four interior waypoints are planner approximations of the Bistricë valley, not traced. Blue Eye spring 39.9237°N 20.1925°E (single travel-guide source via search, 2026-12-09; not yet checked against a map) → Bistricë mouth 39°50′38″N 20°1′52″E (Wikipedia, "Bistrica (Ionian Sea)")',
+      riverKm: 'Bistricë ~25 km, spring to the Ionian Sea (several travel/tourism sources, e.g. akt.gov.al "The Blue Eye of Bistrica", retrieved 2026-12-09); UNVERIFIED against a hydrographic survey',
       dischargeM3s: 'Bistricë 40.4–66.4 m³/s seasonal (Wikipedia); 50 used as a representative mean',
       manning: 'UNVERIFIED — assumed small spring-fed river values (n 0.035, R 1.5 m, S 1e-3)',
     },
@@ -44,31 +49,44 @@ export const RIVERS = {
     },
   },
   brazil: {
-    course: [[-39.74, -19.78], [-39.8147, -19.6558]],
+    course: [
+      [-43.4425, -20.2314], [-43.3, -20.27], [-43.22, -20.3], [-43.04, -20.28],
+      [-42.9, -20.24], [-42.86, -20.2], [-42.82, -19.92], [-42.62, -19.62],
+      [-42.54, -19.47], [-42.48, -19.22], [-42.23, -19.16], [-41.95, -18.85],
+      [-41.64, -18.98], [-41.47, -19.17], [-41.25, -19.33], [-41.06, -19.5],
+      [-41.01, -19.52], [-40.63, -19.54], [-40.07, -19.39], [-39.93, -19.53],
+      [-39.8147, -19.6558],
+    ],
+    riverKm: 663.2,
     dischargeM3s: 793.7,
-    manning: { n: 0.03, R: 3, S: 0.0002 },
+    manning: { n: 0.035, R: 3, S: 0.0005 },
     sources: {
-      course: 'Regência audit site → Rio Doce mouth 19°39′21″S 39°48′53″W (Wikipedia, "Doce River"); straight approximation',
+      course: 'UNVERIFIED — town waypoints are planner approximations until the Natural Earth rivers land. Fundão breach = Mariana dam disaster location 20°13′53″S 43°26′33″W (Wikipedia, "Mariana dam disaster", retrieved 2026-12-09) → Gualaxo do Norte (Paracatu de Baixo) → Carmo (Barra Longa) → Doce at Rio Doce town → Candonga dam → São José do Goiabal → Marliéria → Ipatinga → Belo Oriente → Periquito → Governador Valadares → Tumiritinga → Conselheiro Pena → Resplendor → Aimorés → Baixo Guandu → Colatina → Linhares → Rio Doce mouth 19°39′21″S 39°48′53″W (Wikipedia, "Doce River")',
+      riverKm: 'Tailings trajectory 663.2 km, Fundão → Atlantic via Gualaxo do Norte, Carmo and Doce (UFMG repository, "Deep into the mud", https://repositorio.ufmg.br/bitstream/1843/51768/2/deepintothemud.pdf; Agência Brasil 2016-01 "more than 660 km of rivers"; retrieved 2026-12-09)',
       dischargeM3s: 'Rio Doce basin mean 793.7 m³/s (Atlas Digital das Águas de Minas, UFV)',
-      manning: 'UNVERIFIED — assumed sandy estuarine reach values (n 0.03, R 3 m, S 2e-4)',
+      manning: 'UNVERIFIED — assumed reach-averaged values for a 663 km course falling from the Iron Quadrangle (n 0.035, R 3 m, S 5e-4)',
     },
   },
   north_korea: {
-    course: [[127.535, 39.9186], [127.6, 39.8]],
+    course: [
+      [127.535, 39.9186], [127.545, 39.885], [127.565, 39.85], [127.585, 39.82], [127.6, 39.8],
+    ],
     dischargeM3s: 100,
     manning: { n: 0.035, R: 2, S: 0.0005 },
     sources: {
-      course: 'UNVERIFIED — Hamhung → Songchon delta near Hungnam, approximate; no public survey',
+      course: 'UNVERIFIED — Hamhung → Songchon delta near Hungnam; the three interior waypoints are planner approximations; no public survey',
       dischargeM3s: 'UNVERIFIED — no public discharge data for the Songchon; order-of-magnitude assumption',
       manning: 'UNVERIFIED — assumed short industrial river values (n 0.035, R 2 m, S 5e-4)',
     },
   },
   yangtze: {
-    course: [[121.515, 31.3925], [121.9831, 31.3936]],
+    course: [
+      [121.515, 31.3925], [121.6, 31.36], [121.72, 31.33], [121.85, 31.33], [121.9831, 31.3936],
+    ],
     dischargeM3s: 31550,
     manning: { n: 0.025, R: 10, S: 0.00001 },
     sources: {
-      course: 'Wusongkou site = Huangpu mouth 31°23′33″N 121°30′54″E, Baoshan, Shanghai (Wikipedia, "Huangpu River", https://en.wikipedia.org/wiki/Huangpu_River, retrieved 2026-09-30) → Yangtze mouth 31°23′37″N 121°58′59″E (Wikipedia, "Yangtze", https://en.wikipedia.org/wiki/Yangtze, retrieved 2026-09-30); straight site→mouth approximation, South Channel not traced',
+      course: 'Wusongkou site = Huangpu mouth 31°23′33″N 121°30′54″E, Baoshan, Shanghai (Wikipedia, "Huangpu River", https://en.wikipedia.org/wiki/Huangpu_River, retrieved 2026-09-30) → Yangtze mouth 31°23′37″N 121°58′59″E (Wikipedia, "Yangtze", https://en.wikipedia.org/wiki/Yangtze, retrieved 2026-09-30); UNVERIFIED — the three interior waypoints along the South Channel are planner approximations, not traced',
       dischargeM3s: 'Yangtze estuary (Shanghai) mean 31,550 m³/s, 1955–2021 (Wikipedia, "Yangtze" infobox, https://en.wikipedia.org/wiki/Yangtze, retrieved 2026-09-30); Datong gauge 28,700 m³/s 1980–2020 in the same infobox',
       manning: 'UNVERIFIED — assumed tidal lower-Yangtze values (n 0.025, R 10 m, S 1e-5)',
     },
@@ -84,11 +102,13 @@ export const RIVERS = {
     },
   },
   citarum: {
-    course: [[107.1535, -6.0556], [106.9877, -5.9413]],
+    course: [
+      [107.1535, -6.0556], [107.12, -6.02], [107.08, -6.0], [107.04, -5.98], [106.9877, -5.9413],
+    ],
     dischargeM3s: 423,
     manning: { n: 0.035, R: 2, S: 0.0003 },
     sources: {
-      course: 'Site = Batujaya 6°03′20″S 107°09′13″E, ~500 m from the Citarum (Wikipedia Indonesia, "Situs Batujaya", https://id.wikipedia.org/wiki/Situs_Batujaya, retrieved 2026-09-30) → mouth at Muaragembong 5°56′29″S 106°59′16″E (Wikipedia, "Citarum River", https://en.wikipedia.org/wiki/Citarum_River, retrieved 2026-09-30); straight approximation, meanders not traced',
+      course: 'Site = Batujaya 6°03′20″S 107°09′13″E, ~500 m from the Citarum (Wikipedia Indonesia, "Situs Batujaya", https://id.wikipedia.org/wiki/Situs_Batujaya, retrieved 2026-09-30) → mouth at Muaragembong 5°56′29″S 106°59′16″E (Wikipedia, "Citarum River", https://en.wikipedia.org/wiki/Citarum_River, retrieved 2026-09-30); UNVERIFIED — the three interior waypoints are planner approximations, meanders not traced',
       dischargeM3s: 'Citarum mean 423 m³/s near the mouth (Wikipedia, "Citarum River" infobox, https://en.wikipedia.org/wiki/Citarum_River, retrieved 2026-09-30); no period stated',
       manning: 'UNVERIFIED — assumed small lowland river values (n 0.035, R 2 m, S 3e-4)',
     },
