@@ -13,6 +13,8 @@ import { getOceanWorld } from '../../../../ledger/ocean/oceanWorld';
 import {
   prepareRiver, fillParticles, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE, MIN_CYCLE_S,
 } from '../../../../ledger/ocean/riverStage';
+import { flowPhases } from '../../../../ledger/ocean/flowPhase';
+import { OCEAN_FLOW } from '../../../../ledger/ocean/gpu/palette';
 import LedgerOcean from '../LedgerOcean';
 
 const FRAME_MS = 16;
@@ -564,6 +566,30 @@ describe('LedgerOcean ghost', () => {
   });
 });
 
+
+describe('LedgerOcean flow texture', () => {
+  const phases = () => rec.log.filter(([n, loc]) => n === 'uniform2f' && /:uFlowPhase$/.test(String(loc))).map((e) => [e[2], e[3]]);
+
+  it('sets the two flow phases from display days on every paint', () => {
+    const disp = [];
+    const m = mountLive(<LedgerOcean width={1024} height={512} onFrame={(_d, dd) => disp.push(dd)} />);
+    m.frames(6);
+    const ph = phases();
+    expect(ph).toHaveLength(paints());
+    const [a, b] = flowPhases(disp.at(-1), OCEAN_FLOW.spanDays);
+    expect(ph.at(-1)[0]).toBeCloseTo(a, 6);
+    expect(ph.at(-1)[1]).toBeCloseTo(b, 6);
+    expect(ph.at(-1)[0]).not.toBe(ph[0][0]);   // it moves
+  });
+
+  it('holds the flow still under reduced motion', () => {
+    reduceMotion();
+    const m = mountLive(<LedgerOcean width={1024} height={512} />);
+    m.frames(WARM_FRAMES + 2);
+    expect(phases().length).toBeGreaterThan(0);
+    phases().forEach((p) => expect(p).toEqual([0, 0.5]));
+  });
+});
 
 describe('LedgerOcean plume pulse', () => {
   const danubeSrc = () => getOceanWorld().sources.find((x) => x.id === 'preset:danube');

@@ -24,3 +24,9 @@ export const RIVER_PALETTE = {
   deficitDim: 0.8,
   minAlpha: 0.25,
 };
+
+// Composite flow texture (river veins spec §2.4): value noise advected by the
+// current over spanDays, two phases crossfaded. gain: emission swing about 1
+// (mean-preserving, so exposure is unchanged on average). scale: noise
+// frequency per grid cell.
+export const OCEAN_FLOW = { spanDays: 12, gain: 0.55, scale: 0.35 };

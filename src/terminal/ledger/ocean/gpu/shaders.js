@@ -202,6 +202,7 @@ export const SIM_PROGRAMS = {
 
 export const COMPOSITE_UNIFORMS = [
   'uState', 'uStatic', 'uGrid', 'uRes', 'uTime', 'uRef', 'uGain', 'uRim', 'uAberration',
+  'uCellKm', 'uFlowPhase', 'uFlowGain', 'uFlowScale', 'uFlowSpanDays',
 ];
 
 // Display composite (spec §1): per-channel log exposure, additive emission,
@@ -215,6 +216,10 @@ uniform vec4 uRef;          // reference concentration per channel for log expos
 uniform vec4 uGain;         // exposure gain per channel (w = deficit void strength)
 uniform float uRim;         // cyan rim gain
 uniform float uAberration;  // chromatic offset, cells
+uniform vec2 uFlowPhase;    // the flow texture's two phases, half a cycle apart
+uniform float uFlowGain;    // emission swing about 1 (mean-preserving)
+uniform float uFlowScale;   // noise frequency per cell
+uniform float uFlowSpanDays;
 
 const vec3 CRIMSON = vec3(1.0, 0.09, 0.20);
 const vec3 AMBER = vec3(1.0, 0.62, 0.0);
@@ -254,6 +259,31 @@ vec4 intensity(vec4 v) { return log(1.0 + max(v, vec4(0.0)) / uRef) * uGain; }
 // Heat glows through the hypoxic void; the void swallows only the biology (BOD, nitrate).
 vec3 emission(vec4 I) { return I.x * CRIMSON + (I.y * AMBER + I.z * GREEN) * exp(-I.w); }
 
+float hash12(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+float valueNoise(vec2 q) {
+  vec2 i = floor(q);
+  vec2 f = q - i;
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+             mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+// Noise carried by the current: sampled upstream of p by phase × span days of
+// travel, two copies crossfaded (w = 1 − |2φ − 1|, summing to 1).
+float flowAt(vec2 p) {
+  int ny = nyI();
+  int j = clamp(int(floor(p.y + 0.5)), 0, ny - 1);
+  vec2 vel = texelFetch(uStatic, ivec2(wrapI(int(floor(p.x + 0.5))), j), 0).rg;
+  float cosL = max(cos(radians(-90.0 + (float(j) + 0.5) * 180.0 / float(ny))), 0.05);
+  vec2 cellsPerDay = vec2(vel.x / (uCellKm * cosL), vel.y / uCellKm);
+  float f = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float ph = k == 0 ? uFlowPhase.x : uFlowPhase.y;
+    vec2 q = (p - cellsPerDay * ph * uFlowSpanDays) * uFlowScale + float(k) * 17.0;
+    f += (1.0 - abs(2.0 * ph - 1.0)) * valueNoise(q);
+  }
+  return f;
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x / uRes.x * uGrid.x - 0.5, gl_FragCoord.y / uRes.y * uGrid.y - 0.5);
   vec4 I = intensity(stateAt(p));
@@ -261,6 +291,8 @@ void main() {
   vec3 eR = emission(intensity(stateAt(p + vec2(uAberration, 0.0))));
   vec3 eB = emission(intensity(stateAt(p - vec2(uAberration, 0.0))));
   e = vec3(eR.r, e.g, eB.b);
+  // Plumes show their current: heat and biology emission only, never land/coast/base.
+  e *= max(0.0, 1.0 + uFlowGain * (2.0 * flowAt(p) - 1.0));
   float gx = intensity(stateAt(p + vec2(1.0, 0.0))).w - intensity(stateAt(p - vec2(1.0, 0.0))).w;
   float gy = intensity(stateAt(p + vec2(0.0, 1.0))).w - intensity(stateAt(p - vec2(0.0, 1.0))).w;
   float rim = smoothstep(0.05, 0.4, 0.5 * length(vec2(gx, gy))) * uRim;

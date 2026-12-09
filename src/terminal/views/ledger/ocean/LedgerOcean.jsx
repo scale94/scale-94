@@ -37,7 +37,8 @@ import {
 import { packSources, packSourceRows, sourceRowBands, scaledSource } from '../../../ledger/ocean/gpu/gpuData';
 import { verdictSources, buildSource, ghostSourceSpec } from '../../../ledger/ocean/sources';
 import { SIM_VS, COMPOSITE_FS, COMPOSITE_UNIFORMS } from '../../../ledger/ocean/gpu/shaders';
-import { OCEAN_EXPOSURE } from '../../../ledger/ocean/gpu/palette';
+import { OCEAN_EXPOSURE, OCEAN_FLOW } from '../../../ledger/ocean/gpu/palette';
+import { flowPhases } from '../../../ledger/ocean/flowPhase';
 import { createStepClock } from '../../../ledger/ocean/clock';
 import { createOceanDriver, REDUCED_MOTION_DAYS } from './oceanDriver';
 import { createClockEase, SEAL_FLARE_MS } from './clockEase';
@@ -56,7 +57,7 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function paint({ gl, prog, U, vao }, grid, tex, sim, tsec) {
+function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5]) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
   gl.useProgram(prog);
@@ -75,6 +76,11 @@ function paint({ gl, prog, U, vao }, grid, tex, sim, tsec) {
   gl.uniform4f(U.uGain, gain[0], gain[1], gain[2], gain[3]);
   gl.uniform1f(U.uRim, rim);
   gl.uniform1f(U.uAberration, aberration);
+  gl.uniform1f(U.uCellKm, grid.cellKm);
+  gl.uniform2f(U.uFlowPhase, flow[0], flow[1]);
+  gl.uniform1f(U.uFlowGain, OCEAN_FLOW.gain);
+  gl.uniform1f(U.uFlowScale, OCEAN_FLOW.scale);
+  gl.uniform1f(U.uFlowSpanDays, OCEAN_FLOW.spanDays);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
@@ -437,7 +443,9 @@ export default function LedgerOcean({
     }
     readProbe(now, sim);
     if (paintNow) {
-      paint(host, world.grid, texRef.current, sim, tsec);
+      // Flow texture phases on display days; held still under reduced motion.
+      const flow = rm || !driver ? [0, 0.5] : flowPhases(driver.displayDays(), OCEAN_FLOW.spanDays);
+      paint(host, world.grid, texRef.current, sim, tsec, flow);
       drawParticles(host.gl, now);
       dirtyRef.current = false;
     }
