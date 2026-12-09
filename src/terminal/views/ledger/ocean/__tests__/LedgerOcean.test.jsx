@@ -565,6 +565,65 @@ describe('LedgerOcean ghost', () => {
 });
 
 
+describe('LedgerOcean plume pulse', () => {
+  const danubeSrc = () => getOceanWorld().sources.find((x) => x.id === 'preset:danube');
+  const writesPerFrame = (m, n) => {
+    const out = [];
+    for (let f = 0; f < n; f++) { const b = subUploads().length; m.frames(1); out.push(subUploads().slice(b)); }
+    return out;
+  };
+
+  it('rewrites the rows of the lit river at most every 100 ms, scaling its plume by the mouth gain', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(1);
+    const frames = writesPerFrame(m, 26);                      // 416 ms
+    const writing = frames.filter((w) => w.length > 0);
+    expect(writing.length).toBeGreaterThanOrEqual(3);
+    expect(writing.length).toBeLessThanOrEqual(5);
+    const { grid, mask, ambientSourceData } = getOceanWorld();
+    const src = danubeSrc();
+    const top = src.cells.reduce((a, b) => (b.f > a.f ? b : a));
+    const c = src.conc.findIndex((v) => v > 0);
+    const ratios = [];
+    for (const w of writing) {
+      for (const e of w) {
+        const [, , , , y, , h] = e;
+        const j = Math.floor(top.k / grid.nx);
+        if (j < y || j >= y + h) continue;
+        const o = (top.k - y * grid.nx) * 4 + c;
+        const base = ambientSourceData[top.k * 4 + c];
+        const add = src.conc[c] * top.f;
+        ratios.push(1 + (e[9][o] - base) / add);
+      }
+    }
+    expect(ratios.length).toBe(writing.length);
+    ratios.forEach((g) => { expect(g).toBeGreaterThan(0.85); expect(g).toBeLessThan(1.47); });
+    expect(new Set(ratios.map((g) => g.toFixed(4))).size).toBeGreaterThan(1);   // it breathes
+    void mask;
+  });
+
+  it('restores the permanent rows once when the vein goes dark, then stops writing', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(10);
+    m.rerender(<LedgerOcean width={1024} height={512} />);
+    const frames = writesPerFrame(m, 12);
+    const writing = frames.filter((w) => w.length > 0);
+    expect(writing).toHaveLength(1);
+    const { grid, mask, ambientSourceData } = getOceanWorld();
+    for (const e of writing[0]) {
+      const [, , , , y, , h] = e;
+      expect(e[9]).toEqual(Array.from(packSourceRows(grid, mask.land, ambientSourceData, [], y, h)));
+    }
+  });
+
+  it('does not breathe under reduced motion', () => {
+    reduceMotion();
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(WARM_FRAMES + 12);
+    expect(subUploads()).toHaveLength(0);
+  });
+});
+
 describe('LedgerOcean river stage', () => {
   it('draws no parcels at rest: every river is a vein hairline (author ruling 2026-12-09)', () => {
     const m = mountLive(<LedgerOcean width={1024} height={512} />);

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { LAT_LIMIT } from '../grid';
 import { rowConstants, diffusionSchedule } from '../referenceStep';
 import { kd, kaOcean, doSat, sstClimatology } from '../kinetics';
-import { packStatic, packRows, packSources, packSourceRows, sourceRowBands } from '../gpu/gpuData';
+import { packStatic, packRows, packSources, packSourceRows, sourceRowBands, scaledSource } from '../gpu/gpuData';
 import { syntheticWorld, uniformVelocity } from './syntheticWorld';
 
 const { grid, mask } = syntheticWorld();
@@ -95,5 +95,38 @@ describe('ghost row bands', () => {
     }
     // No ghost: the band is the permanent rows, untouched.
     expect(packSourceRows(grid, mask.land, base, [], 5, 1)).toEqual(base.slice(5 * grid.nx * 4, 6 * grid.nx * 4));
+  });
+});
+
+describe('scaledSource (mean-preserving plume modulation)', () => {
+  const k1 = grid.idx(10, 16); const k2 = grid.idx(11, 16);
+  const src = { id: 's', conc: [2, 4, 6, 8], cells: [{ k: k1, f: 0.5 }, { k: k2, f: 0.25 }] };
+
+  it('scales every cell contribution and keeps the cells and id', () => {
+    const half = scaledSource(src, 0.5);
+    expect(half.id).toBe('s');
+    expect(half.cells).toBe(src.cells);
+    const a = packSources(grid, mask.land, [src]);
+    const b = packSources(grid, mask.land, [half]);
+    for (let i = 0; i < a.length; i++) expect(b[i]).toBeCloseTo(a[i] * 0.5, 9);
+    expect(src.conc).toEqual([2, 4, 6, 8]);   // the input is untouched
+  });
+
+  it('k = 0 contributes nothing', () => {
+    const base = packSources(grid, mask.land, [src]);
+    const j0 = 16;
+    const rows = packSourceRows(grid, mask.land, base, [scaledSource(src, 0)], j0, 1);
+    expect(Array.from(rows)).toEqual(Array.from(base.slice(j0 * grid.nx * 4, (j0 + 1) * grid.nx * 4)));
+  });
+
+  it('over a base holding the source, k = −0.2 leaves 0.8 × the source, never negative', () => {
+    const base = packSources(grid, mask.land, [src]);
+    const j0 = 16;
+    const rows = packSourceRows(grid, mask.land, base, [scaledSource(src, -0.2)], j0, 1);
+    for (const { k, f } of src.cells) {
+      const o = (k - j0 * grid.nx) * 4;
+      for (let c = 0; c < 4; c++) expect(rows[o + c]).toBeCloseTo(0.8 * src.conc[c] * f, 6);
+    }
+    rows.forEach((v) => expect(v).toBeGreaterThanOrEqual(0));
   });
 });

@@ -74,3 +74,11 @@ export function packSourceRows(grid, land, base, extra, j0, rows) {
   }
   return out;
 }
+
+// The same source with every cell contribution × k (cells and id shared). As
+// an `extra` over a base that already holds the source, k = gain − 1 makes
+// the rows carry gain × the source: how the lit river's plume breathes with
+// its pulse while the base load stays the one in the ocean.
+export function scaledSource(source, k) {
+  return { ...source, conc: source.conc.map((c) => c * k) };
+}

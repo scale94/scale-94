@@ -28,13 +28,13 @@ import { createOceanGpu } from '../../../ledger/ocean/gpu/oceanGpu';
 import { createParticleLayer } from '../../../ledger/ocean/gpu/particleLayer';
 import { createVeinLayer } from '../../../ledger/ocean/gpu/veinLayer';
 import { buildVeins, nearestVein } from '../../../ledger/ocean/veinGeometry';
-import { PULSE, PULSE_VETO, crestOffset, mouthPhase, bloomAt } from '../../../ledger/ocean/veinPulse';
+import { PULSE, PULSE_VETO, crestOffset, mouthPhase, mouthGain, bloomAt } from '../../../ledger/ocean/veinPulse';
 import { veinStates } from './activeVein';
 import { riverState } from '../../../ledger/ocean/kinetics';
 import {
   prepareRiver, fillParticles, advanceParcelPhase, writeFlare, particleColor, GHOST_ALPHA, PARTICLES_PER_RIVER, FLOATS_PER_PARTICLE,
 } from '../../../ledger/ocean/riverStage';
-import { packSources, packSourceRows, sourceRowBands } from '../../../ledger/ocean/gpu/gpuData';
+import { packSources, packSourceRows, sourceRowBands, scaledSource } from '../../../ledger/ocean/gpu/gpuData';
 import { verdictSources, buildSource, ghostSourceSpec } from '../../../ledger/ocean/sources';
 import { SIM_VS, COMPOSITE_FS, COMPOSITE_UNIFORMS } from '../../../ledger/ocean/gpu/shaders';
 import { OCEAN_EXPOSURE } from '../../../ledger/ocean/gpu/palette';
@@ -87,6 +87,16 @@ function activeRiversOf(all, activeId) {
   if (!byId) { byId = new Map(); activeRiversCache.set(all, byId); }
   if (!byId.has(activeId)) byId.set(activeId, all.filter((r) => r.id === activeId));
   return byId.get(activeId);
+}
+
+// The plume pulse: which source's rows carry an extra k × its load.
+const NO_PULSE = Object.freeze({ src: null, k: 0, at: -Infinity });
+const PULSE_REWRITE_MS = 100;
+// The `extra` sources for a row rewrite: the ghost, and the pulse's scaled copy.
+function rowExtras(ghost, pulse) {
+  const out = ghost ? [ghost] : [];
+  if (pulse.src && pulse.k !== 0) out.push(scaledSource(pulse.src, pulse.k));
+  return out;
 }
 
 function writeBloom({ lon, lat, rgb, alpha }, out, index) {
@@ -219,6 +229,8 @@ export default function LedgerOcean({
   }, [sources, ghostSource]);
   const dischargeOfRef = useRef(dischargeOf);
   dischargeOfRef.current = dischargeOf;
+
+  const pulseRef = useRef(NO_PULSE);
 
   const drawVeins = (gl, now) => {
     const layer = veinsRef.current;
@@ -356,6 +368,7 @@ export default function LedgerOcean({
       sim.setSources(sourceDataRef.current);
       uploadedRef.current = sourceDataRef.current;
       ghostUploadedRef.current = null; // the full upload holds permanent sources only
+      pulseRef.current = NO_PULSE;
       if (rm) {
         driver.resetWarmup();
         warmRef.current = false;
@@ -368,11 +381,39 @@ export default function LedgerOcean({
     if (sim && ghostUploadedRef.current !== ghostRef.current && !(rm && !warmRef.current)) {
       const prev = ghostUploadedRef.current;
       const next = ghostRef.current;
-      const extra = next ? [next] : [];
+      // A pulse on the old ghost goes with it; the pulse below re-lights the new one.
+      if (prev && pulseRef.current.src === prev) pulseRef.current = NO_PULSE;
+      const extra = rowExtras(next, pulseRef.current);
       for (const [j0, rows] of sourceRowBands(world.grid, prev ? prev.cells : [], next ? next.cells : [])) {
         sim.setSourceRows(j0, rows, packSourceRows(world.grid, world.mask.land, sourceDataRef.current, extra, j0, rows));
       }
       ghostUploadedRef.current = next;
+    }
+    // Plume pulse (spec §2.3): the lit river's source rows carry mouthGain × its
+    // load, rewritten at most every PULSE_REWRITE_MS on the wall clock. The gain
+    // averages 1 over a cycle, so the load put into the sea is conserved. When
+    // the vein goes dark, or under reduced motion, the rows return to gain 1 once.
+    if (sim && ghostUploadedRef.current === ghostRef.current) {
+      const pr = pulseRef.current;
+      const id = activeRef.current.id;
+      const act = rm || !id ? null : id === 'ghost' ? ghostRef.current : sourcesRef.current.find((x) => x.id === id) ?? null;
+      let next = null;
+      if (act && (act !== pr.src || now - pr.at >= PULSE_REWRITE_MS)) {
+        const rg = veinBuiltRef.current.built?.ranges.find((x) => x.id === act.id);
+        const hz = activeRef.current.tone === 'veto' ? PULSE_VETO.hz : PULSE.hz;
+        const k = rg ? mouthGain(mouthPhase(now / 1000, hz, rg.coursePx, rg.lambdaPx)) - 1 : 0;
+        next = { src: act, k, at: now };
+      } else if (!act && pr.src) {
+        next = NO_PULSE;
+      }
+      if (next) {
+        const cells = [pr.src && pr.src !== next.src ? pr.src.cells : [], next.src ? next.src.cells : []];
+        const extra = rowExtras(ghostRef.current, next);
+        for (const [j0, rows] of sourceRowBands(world.grid, ...cells)) {
+          sim.setSourceRows(j0, rows, packSourceRows(world.grid, world.mask.land, sourceDataRef.current, extra, j0, rows));
+        }
+        pulseRef.current = next;
+      }
     }
     let paintNow = true;
     if (rm) {
