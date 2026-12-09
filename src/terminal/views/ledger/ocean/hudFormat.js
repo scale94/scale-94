@@ -7,6 +7,8 @@ import { CATALOG } from '../../../ledger/ocean/riverCatalog';
 import { haversineKm } from '../../../ledger/ocean/sources';
 import { cumulativeKm, courseTick } from '../../../ledger/ocean/riverStage';
 
+import { WORLD_VIEW, toPct, unproject } from './camera';
+
 export const MODE_LABEL = {
   static: 'STATIC · NO FLOAT TARGETS',
   'static-shader': 'STATIC · SIM SHADERS FAILED',
@@ -108,22 +110,26 @@ export function formatProbe(lon, lat, v, isLand) {
 
 // Canvas CSS pixels → lon/lat. The composite is the full equirectangular
 // world, north up (row 0 of the state texture is the bottom of the canvas).
-export function pointerToLonLat(x, y, w, h) {
+// view: the camera (camera.js); the full world when omitted.
+export function pointerToLonLat(x, y, w, h, view = WORLD_VIEW) {
   if (!(w > 0) || !(h > 0) || x < 0 || y < 0 || x >= w || y >= h) return null;
-  return { lon: -180 + (360 * x) / w, lat: 90 - (180 * y) / h };
+  if (view === WORLD_VIEW) return { lon: -180 + (360 * x) / w, lat: 90 - (180 * y) / h };
+  const p = unproject(x, y, view, w, h);
+  return { lon: ((((p.lon + 180) % 360) + 360) % 360) - 180, lat: p.lat };
 }
 
-export function lonLatToPct(lon, lat) {
-  return { left: ((lon + 180) / 360) * 100, top: ((90 - lat) / 180) * 100 };
+export function lonLatToPct(lon, lat, view = WORLD_VIEW) {
+  if (view === WORLD_VIEW) return { left: ((lon + 180) / 360) * 100, top: ((90 - lat) / 180) * 100 };
+  return toPct(lon, lat, view);
 }
 
 // The id of the site whose ring centre is nearest (x, y) in a w×h canvas,
 // within radiusPx (inclusive); null when none is that close.
-export function pickSite(sites, x, y, w, h, radiusPx = RING_TAP_RADIUS_PX) {
+export function pickSite(sites, x, y, w, h, radiusPx = RING_TAP_RADIUS_PX, view = WORLD_VIEW) {
   let best = null;
   let bestD = radiusPx;
   for (const s of sites) {
-    const { left, top } = lonLatToPct(s.site[0], s.site[1]);
+    const { left, top } = lonLatToPct(s.site[0], s.site[1], view);
     const d = Math.hypot((left / 100) * w - x, (top / 100) * h - y);
     if (d <= bestD) { best = s.id; bestD = d; }
   }
@@ -137,8 +143,10 @@ const PRESET_BY_ID = new Map(ALL_AUDIT_PRESETS.map((p) => [`preset:${p.key}`, p]
 // point of their RIVERS course (the mouth) to the snapped ocean cell; verdicts
 // from the audit site (their course is the straight snap line).
 // courseCssPx: the drawn course's length on screen (site → mouth, CSS px in a
-// hero of `hero` size, equirectangular); null when no size is given.
-export function courseCssPx(course, { width, height }) {
+// hero of `hero` size, equirectangular, × the camera's zoom when hero.view is
+// given); null when no size is given.
+export function courseCssPx(course, { width, height, view = null }) {
+  const zoom = view ? 360 / view.span : 1;
   let px = 0;
   for (let p = 1; p < course.length; p++) {
     px += Math.hypot(
@@ -146,7 +154,7 @@ export function courseCssPx(course, { width, height }) {
       ((course[p][1] - course[p - 1][1]) / 180) * height,
     );
   }
-  return px;
+  return px * zoom;
 }
 
 export function describeSites(sources, verdicts = [], ghostParams = null, hero = null) {

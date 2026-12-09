@@ -34,7 +34,7 @@ describe('createParticleLayer', () => {
     layer.draw(0, 2, 3);
     const calls = gl.__log.slice(mark).map((e) => e[0]);
     expect(calls).toEqual([
-      'bindFramebuffer', 'useProgram', 'bindVertexArray', 'uniform1f', 'enable', 'blendFunc',
+      'bindFramebuffer', 'useProgram', 'bindVertexArray', 'uniform1f', 'uniform4f', 'enable', 'blendFunc',
       'drawArrays', 'disable', 'bindVertexArray',
     ]);
     expect(gl.__log.find((e, i) => i >= mark && e[0] === 'drawArrays')).toEqual(['drawArrays', gl.POINTS, 0, 2]);

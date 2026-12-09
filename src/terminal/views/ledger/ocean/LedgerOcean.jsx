@@ -39,14 +39,16 @@ import { verdictSources, buildSource, ghostSourceSpec } from '../../../ledger/oc
 import { SIM_VS, COMPOSITE_FS, COMPOSITE_UNIFORMS } from '../../../ledger/ocean/gpu/shaders';
 import { OCEAN_EXPOSURE, OCEAN_FLOW, OCEAN_ISOLATE } from '../../../ledger/ocean/gpu/palette';
 import { DT_DAYS } from '../../../ledger/ocean/grid';
+import { DISPLAY_LAND_NX, DISPLAY_LAND_NY, displayLandMask, displayLandMix } from '../../../ledger/ocean/displayLand';
 import { flowPhases } from '../../../ledger/ocean/flowPhase';
 import { createStepClock } from '../../../ledger/ocean/clock';
 import { createOceanDriver, REDUCED_MOTION_DAYS } from './oceanDriver';
 import { createClockEase, SEAL_FLARE_MS } from './clockEase';
 import OceanHud from './OceanHud';
+import { FRAME_MS, WORLD_VIEW, basinView, easeInOut, lerpView, sameView, viewVec4 } from './camera';
 import {
   COMPACT_BELOW_PX, DEFAULT_COMPRESSION, FLARE_PX, PARTICLE_PX, PROBE_INTERVAL_MS, PROBE_TAP_HOLD_MS,
-  describeSites, formatProbe, nextCompression, pickSite, pointerToLonLat,
+  RING_TAP_RADIUS_PX, describeSites, formatProbe, nextCompression, pickSite, pointerToLonLat,
 } from './hudFormat';
 
 const CONTEXT_OPTIONS = { alpha: false, antialias: false, premultipliedAlpha: false };
@@ -58,7 +60,7 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5], isolate = 0) {
+function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5], isolate = 0, view = WORLD_VIEW, landHi = null) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
   gl.useProgram(prog);
@@ -76,6 +78,13 @@ function paint({ gl, prog, U, vao }, grid, tex, sim, tsec, flow = [0, 0.5], isol
   gl.uniform1i(U.uTracer, 2);
   gl.uniform1f(U.uIsolate, sim ? isolate : 0);
   gl.uniform1f(U.uDim, OCEAN_ISOLATE.dim);
+  const v = viewVec4(view);
+  gl.uniform4f(U.uView, v[0], v[1], v[2], v[3]);
+  // The fine display coast (unit 3) once it is built; the grid's alone until then.
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, landHi);
+  gl.uniform1i(U.uLandHi, 3);
+  gl.uniform1f(U.uLandHiMix, landHi ? displayLandMix(view.span) : 0);
   gl.uniform2f(U.uGrid, grid.nx, grid.ny);
   gl.uniform2f(U.uRes, gl.canvas.width, gl.canvas.height);
   gl.uniform1f(U.uTime, tsec);
@@ -142,6 +151,18 @@ export default function LedgerOcean({
   const canvasRef = useRef(null);
   const hudRef = useRef(null);
   const world = useMemo(() => getOceanWorld(), []);
+
+  // The camera (author ruling 2026-12-09): a lit river's basin is framed —
+  // course plus plume, inside the band the readouts leave free — over
+  // FRAME_MS on the wall clock (snapped under reduced motion); WORLD pins the
+  // whole map until another river is lit. Every layer reads viewRef in draw;
+  // the HUD gets it as state.
+  const rootRef = useRef(null);
+  const [view, setView] = useState(WORLD_VIEW);
+  const viewRef = useRef(WORLD_VIEW);
+  const camRef = useRef({ from: WORLD_VIEW, to: WORLD_VIEW, t0: 0 });
+  const [worldPinned, setWorldPinned] = useState(false);
+  const landHiRef = useRef(null); // the display coast texture (displayLand.js), per GL context
   // Reduced motion as the current draw context was built with it: the harness
   // re-reads the media query on every rebuild (a context restore) and passes
   // it to each draw, so `draw` records it here. Frame requests, the seal and
@@ -204,8 +225,8 @@ export default function LedgerOcean({
   const ghostRef = useRef(ghostSource);
   ghostRef.current = ghostSource;
   const sites = useMemo(
-    () => describeSites(ghostSource ? [...sources, ghostSource] : sources, verdicts, ghost, { width, height }),
-    [sources, verdicts, ghostSource, ghost, width, height],
+    () => describeSites(ghostSource ? [...sources, ghostSource] : sources, verdicts, ghost, { width, height, view }),
+    [sources, verdicts, ghostSource, ghost, width, height, view],
   );
   const sitesRef = useRef(sites);
   sitesRef.current = sites;
@@ -252,6 +273,7 @@ export default function LedgerOcean({
   const isoRef = useRef(0);
   const tracerZeros = useMemo(() => new Float32Array(world.grid.n * 4), [world]);
 
+
   const drawVeins = (gl, now) => {
     const layer = veinsRef.current;
     if (!layer) return;
@@ -259,16 +281,18 @@ export default function LedgerOcean({
     const { id: activeId, tone, hover } = activeRef.current;
     const W = gl.canvas.width; const H = gl.canvas.height;
     const vb = veinBuiltRef.current;
+    const view = viewRef.current;
     if (vb.key?.rivers !== rivers || vb.key.W !== W || vb.key.H !== H || vb.key.activeId !== activeId
-      || vb.key.hover !== hover || vb.layer !== layer) {
+      || vb.key.hover !== hover || vb.layer !== layer || vb.key.view !== view) {
       const dpr = W / Math.max(1, sizeRef.current.width);
       const built = buildVeins(rivers, {
         width: W / dpr, height: H / dpr, dpr,
         states: veinStates(rivers, { activeId, hoverId: hover }),
         dischargeOf: dischargeOfRef.current,
+        view,
       });
       layer.upload(built.data);
-      veinBuiltRef.current = { key: { rivers, W, H, activeId, hover }, built, layer };
+      veinBuiltRef.current = { key: { rivers, W, H, activeId, hover, view }, built, layer };
     }
     const { built } = veinBuiltRef.current;
     const order = { rest: 0, hover: 1, active: 2 };
@@ -390,9 +414,10 @@ export default function LedgerOcean({
       layer.upload(buf, extra);
       fillRef.current = { rivers, n, activeId, litRange };
     }
-    layer.draw(0, fillRef.current.n, PARTICLE_PX * scale);
-    if (frac !== null) layer.draw(fillRef.current.n, 1, FLARE_PX * scale);
-    if (bloom) layer.draw(fillRef.current.n + (frac !== null ? 1 : 0), 1, bloom.sizePx * bloomScale(sizeRef.current.width) * scale);
+    const view = viewRef.current;
+    layer.draw(0, fillRef.current.n, PARTICLE_PX * scale, view);
+    if (frac !== null) layer.draw(fillRef.current.n, 1, FLARE_PX * scale, view);
+    if (bloom) layer.draw(fillRef.current.n + (frac !== null ? 1 : 0), 1, bloom.sizePx * bloomScale(sizeRef.current.width) * scale, view);
   };
 
   const draw = (host, { now, dt, tsec, hidden, reducedMotion: rm }) => {
@@ -504,6 +529,18 @@ export default function LedgerOcean({
         t.stale = false;
       }
     }
+    // Camera: ease toward the target on the wall clock; snap under reduced motion.
+    {
+      const cam = camRef.current;
+      if (cam.t0 === null) cam.t0 = now;
+      const k = rm ? 1 : Math.min(1, (now - cam.t0) / FRAME_MS);
+      const v = k >= 1 || sameView(cam.from, cam.to) ? cam.to : lerpView(cam.from, cam.to, easeInOut(k));
+      if (!sameView(v, viewRef.current)) {
+        viewRef.current = v;
+        dirtyRef.current = true;
+        setView(v);
+      }
+    }
     let paintNow = true;
     if (rm) {
       if (driver && !warmRef.current) {
@@ -529,7 +566,7 @@ export default function LedgerOcean({
     if (paintNow) {
       // Flow texture phases on display days; held still under reduced motion.
       const flow = rm || !driver ? [0, 0.5] : flowPhases(driver.displayDays(), OCEAN_FLOW.spanDays);
-      paint(host, world.grid, texRef.current, sim, tsec, flow, isoRef.current);
+      paint(host, world.grid, texRef.current, sim, tsec, flow, isoRef.current, viewRef.current, landHiRef.current?.tex ?? null);
       drawParticles(host.gl, now);
       dirtyRef.current = false;
     }
@@ -557,6 +594,21 @@ export default function LedgerOcean({
     haltOnReducedMotion: true,
     onInit: (gl, { vao }) => {
       const { grid } = world;
+      // The display coast: rasterised off the first frame (~0.2 s once per
+      // page), uploaded into this context if it is still the live one.
+      landHiRef.current = null;
+      setTimeout(() => {
+        if (lostRef.current || gl.isContextLost?.()) return;
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, DISPLAY_LAND_NX, DISPLAY_LAND_NY, 0, gl.RED, gl.UNSIGNED_BYTE, displayLandMask());
+        // Sampled by texelFetch (manual bilinear), like every ocean texture.
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        landHiRef.current = { tex, gl };
+        dirtyRef.current = true;
+        requestFrameRef.current();
+      }, 0);
       lostRef.current = false;
       warmRef.current = false;
       dirtyRef.current = true;
@@ -603,6 +655,8 @@ export default function LedgerOcean({
       }
     },
     onDispose: (gl) => {
+      if (landHiRef.current?.gl === gl) gl.deleteTexture(landHiRef.current.tex);
+      landHiRef.current = null;
       particlesRef.current?.dispose();
       particlesRef.current = null;
       veinsRef.current?.dispose();
@@ -714,7 +768,7 @@ export default function LedgerOcean({
     const el = canvasRef.current;
     if (!el) return false;
     const r = el.getBoundingClientRect();
-    const p = pointerToLonLat(clientX - r.left, clientY - r.top, r.width, r.height);
+    const p = pointerToLonLat(clientX - r.left, clientY - r.top, r.width, r.height, viewRef.current);
     if (!p) return false;
     const { i, j } = world.grid.lonLatToCell(p.lon, p.lat);
     probeRef.current = { ...p, i, j, k: world.grid.idx(i, j) };
@@ -743,6 +797,49 @@ export default function LedgerOcean({
       requestFrameRef.current();
     }
   }, []);
+
+  // A newly lit river releases the WORLD pin.
+  useEffect(() => { setWorldPinned(false); }, [activeSourceId]);
+
+  // The band the readouts leave free, as fractions of the hero's height.
+  const measureSafe = useCallback(() => {
+    const root = rootRef.current;
+    if (!root || !(height > 0)) return { top: 0, bottom: 1 };
+    const r = root.getBoundingClientRect();
+    if (!(r.height > 0)) return { top: 0, bottom: 1 };
+    let top = 0; let bottom = 1;
+    for (const el of root.querySelectorAll('[data-hud="top-left"], [data-hud="title"]')) {
+      const b = el.getBoundingClientRect();
+      if (b.height > 0) top = Math.max(top, (b.bottom - r.top) / r.height);
+    }
+    for (const el of root.querySelectorAll('[data-hud="bottom-left"], [data-hud="bottom-right"]')) {
+      const b = el.getBoundingClientRect();
+      if (b.height > 0) bottom = Math.min(bottom, (b.top - r.top) / r.height);
+    }
+    return top < bottom ? { top, bottom } : { top: 0, bottom: 1 };
+  }, [height]);
+
+  // Camera target: the lit river's basin, or the world (nothing lit / pinned).
+  // A ghost's target waits for typing to settle.
+  useEffect(() => {
+    const src = !activeSourceId ? null
+      : activeSourceId === 'ghost' ? ghostSource : sources.find((x) => x.id === activeSourceId) ?? null;
+    const retarget = () => {
+      const to = !src || worldPinned ? WORLD_VIEW : basinView(src.course, src.dischargeM3s, { safe: measureSafe() });
+      if (sameView(to, camRef.current.to)) return;
+      camRef.current = { from: viewRef.current, to, t0: null };
+      dirtyRef.current = true;
+      requestFrameRef.current();
+    };
+    if (activeSourceId === 'ghost' && src) {
+      const t = setTimeout(retarget, 300);
+      return () => clearTimeout(t);
+    }
+    retarget();
+    return undefined;
+  }, [activeSourceId, ghostSource, sources, worldPinned, width, height, measureSafe]);
+
+  const showWorld = useCallback(() => setWorldPinned(true), []);
 
   // A new lit vein repaints a held reduced-motion frame too.
   useEffect(() => {
@@ -778,7 +875,7 @@ export default function LedgerOcean({
     const el = canvasRef.current;
     if (!el) return false;
     const r = el.getBoundingClientRect();
-    const id = pickSite(sitesRef.current, clientX - r.left, clientY - r.top, r.width, r.height);
+    const id = pickSite(sitesRef.current, clientX - r.left, clientY - r.top, r.width, r.height, RING_TAP_RADIUS_PX, viewRef.current);
     if (id === null) return false;
     hudRef.current?.openSite(id);
     return true;
@@ -803,7 +900,7 @@ export default function LedgerOcean({
   const cycleCompression = useCallback(() => setDps((d) => nextCompression(d)), []);
 
   return (
-    <div style={{ position: 'relative', width, height, background: '#050505' }}>
+    <div ref={rootRef} style={{ position: 'relative', width, height, background: '#050505', overflow: 'hidden' }}>
       <canvas
         key={generation}
         ref={canvasRef}
@@ -829,6 +926,8 @@ export default function LedgerOcean({
         width={width}
         height={height}
         activeId={activeSourceId}
+        view={view}
+        onWorld={view === WORLD_VIEW && camRef.current.to === WORLD_VIEW ? null : showWorld}
       />
     </div>
   );

@@ -203,7 +203,7 @@ export const SIM_PROGRAMS = {
 export const COMPOSITE_UNIFORMS = [
   'uState', 'uStatic', 'uGrid', 'uRes', 'uTime', 'uRef', 'uGain', 'uRim', 'uAberration',
   'uCellKm', 'uFlowPhase', 'uFlowGain', 'uFlowScale', 'uFlowSpanDays',
-  'uTracer', 'uIsolate', 'uDim',
+  'uTracer', 'uIsolate', 'uDim', 'uView', 'uLandHi', 'uLandHiMix',
 ];
 
 // Display composite (spec §1): per-channel log exposure, additive emission,
@@ -224,6 +224,9 @@ uniform float uFlowSpanDays;
 uniform sampler2D uTracer;  // unit 2: the lit river's own plume (same layout as uState)
 uniform float uIsolate;     // 0 = every plume as is; 1 = the lit plume full, the rest × uDim
 uniform float uDim;         // what the rest keeps while isolated (~0.18)
+uniform vec4 uView;         // the camera: centre lon, lat and spans, degrees ((0, 0, 360, 180) = world)
+uniform sampler2D uLandHi;  // unit 3: display-only coast as a signed distance, 4× the grid (R8, row 0 = south)
+uniform float uLandHiMix;   // 0 at the world view → 1 once framed (displayLand.displayLandMix)
 
 const vec3 CRIMSON = vec3(1.0, 0.09, 0.20);
 const vec3 AMBER = vec3(1.0, 0.62, 0.0);
@@ -233,15 +236,40 @@ const vec3 BASE = vec3(0.032);
 const vec3 LAND = vec3(0.068);
 const vec3 COAST = vec3(0.08, 0.72, 0.65);
 
-vec4 stateAt(vec2 p) {
-  Tap s = sample4(uState, p);
-  return s.ok ? s.v : vec4(0.0);
+// Framed only (uLandHiMix > 0): a pixel the fine coast calls sea but whose four
+// grid texels are all land takes the nearby ocean texels (4 × 4, inverse
+// square distance), so the plume reaches the drawn coast instead of stopping
+// on the grid's 0.7° staircase. Display only; the sim never reads this.
+vec4 nearOcean(sampler2D field, vec2 p) {
+  int ny = nyI();
+  int i0 = int(floor(p.x));
+  int j0 = int(floor(clamp(p.y, 0.0, float(ny - 1))));
+  vec4 acc = vec4(0.0);
+  float wsum = 0.0;
+  for (int t = 0; t < 16; t++) {
+    int di = (t & 3) - 1;
+    int dj = (t >> 2) - 1;
+    ivec2 q = ivec2(wrapI(i0 + di), clamp(j0 + dj, 0, ny - 1));
+    if (isLand(q)) continue;
+    vec2 d = vec2(float(i0 + di), float(q.y)) - p;
+    float w = 1.0 / (0.25 + dot(d, d));
+    acc += w * texelFetch(field, q, 0);
+    wsum += w;
+  }
+  return wsum > 0.0 ? acc / wsum * uLandHiMix : vec4(0.0);
 }
+
+vec4 fieldAt(sampler2D field, vec2 p) {
+  Tap s = sample4(field, p);
+  if (s.ok) return s.v;
+  return uLandHiMix > 0.0 ? nearOcean(field, p) : vec4(0.0);
+}
+
+vec4 stateAt(vec2 p) { return fieldAt(uState, p); }
 
 // The lit river's share of the field at p, never more than the field holds.
 vec4 tracerAt(vec2 p, vec4 total) {
-  Tap s = sample4(uTracer, p);
-  return s.ok ? min(max(s.v, vec4(0.0)), total) : vec4(0.0);
+  return min(max(fieldAt(uTracer, p), vec4(0.0)), total);
 }
 
 float landAt(vec2 p) {
@@ -257,6 +285,28 @@ float landAt(vec2 p) {
     int dj = t >> 1;
     float w = (di == 1 ? fx : 1.0 - fx) * (dj == 1 ? fy : 1.0 - fy);
     l += w * texelFetch(uStatic, ivec2(wrapI(i0 + di), j0 + dj), 0).b;
+  }
+  return l;
+}
+
+const float LAND_HI_SCALE = 4.0;
+const float LAND_HI_SDF = 8.0; // displayLand.SDF_RANGE: texels per half the stored range
+// The display coast: the fine mask, bilinear by hand at grid coordinate p.
+float landHiAt(vec2 p) {
+  // displayLand.js: DISPLAY_LAND_NX = LAND_HI_SCALE × the grid (tested).
+  ivec2 sz = ivec2(uGrid * LAND_HI_SCALE);
+  vec2 q = (p + 0.5) * LAND_HI_SCALE - 0.5;
+  q.y = clamp(q.y, 0.0, float(sz.y - 1));
+  int i0 = int(floor(q.x));
+  int j0 = min(sz.y - 2, int(floor(q.y)));
+  vec2 f = q - vec2(float(i0), float(j0));
+  float l = 0.0;
+  for (int t = 0; t < 4; t++) {
+    int di = t & 1;
+    int dj = t >> 1;
+    float w = (di == 1 ? f.x : 1.0 - f.x) * (dj == 1 ? f.y : 1.0 - f.y);
+    int ii = ((i0 + di) % sz.x + sz.x) % sz.x;
+    l += w * texelFetch(uLandHi, ivec2(ii, j0 + dj), 0).r;
   }
   return l;
 }
@@ -306,12 +356,16 @@ vec3 shadeAt(vec2 p) {
 }
 
 void main() {
-  vec2 p = vec2(gl_FragCoord.x / uRes.x * uGrid.x - 0.5, gl_FragCoord.y / uRes.y * uGrid.y - 0.5);
+  // The camera: this pixel's lon/lat, then its grid coordinate (row 0 = south).
+  vec2 ll = uView.xy + (gl_FragCoord.xy / uRes - 0.5) * uView.zw;
+  vec2 p = vec2((ll.x + 180.0) / 360.0 * uGrid.x - 0.5, (ll.y + 90.0) / 180.0 * uGrid.y - 0.5);
+  // Aberration stays the same width on screen at any zoom.
+  float ab = uAberration * uView.z / 360.0;
   vec4 T0 = stateAt(p);
   vec4 I = intensity(T0);
   vec3 e = shadeAt(p);
-  vec3 eR = shadeAt(p + vec2(uAberration, 0.0));
-  vec3 eB = shadeAt(p - vec2(uAberration, 0.0));
+  vec3 eR = shadeAt(p + vec2(ab, 0.0));
+  vec3 eB = shadeAt(p - vec2(ab, 0.0));
   e = vec3(eR.r, e.g, eB.b);
   // Plumes show their current: heat and biology emission only, never land/coast/base.
   e *= max(0.0, 1.0 + uFlowGain * (2.0 * flowAt(p) - 1.0));
@@ -329,8 +383,18 @@ void main() {
   // The cyan void rim yields to heat so a hot mouth core stays crimson.
   vec3 col = BASE + tone(e) + rim * 0.35 * CYAN * exp(-I.x);
   float lf = landAt(p);
-  col = mix(col, LAND, smoothstep(0.45, 0.55, lf));
-  col += COAST * 0.40 * smoothstep(0.6, 1.0, 1.0 - abs(2.0 * lf - 1.0));
+  float landF = smoothstep(0.45, 0.55, lf);
+  float coastF = smoothstep(0.6, 1.0, 1.0 - abs(2.0 * lf - 1.0));
+  if (uLandHiMix > 0.0) {
+    // Signed distance to the fine coast in screen px: a 1 px antialiased edge
+    // and a ~1.5 px coast line at any zoom.
+    float texelPx = uRes.x / (uView.z / 360.0 * uGrid.x * LAND_HI_SCALE);
+    float dPx = (landHiAt(p) * 2.0 - 1.0) * LAND_HI_SDF * texelPx;
+    landF = mix(landF, clamp(0.5 + dPx, 0.0, 1.0), uLandHiMix);
+    coastF = mix(coastF, 1.0 - smoothstep(0.5, 1.5, abs(dPx)), uLandHiMix);
+  }
+  col = mix(col, LAND, landF);
+  col += COAST * 0.40 * coastF;
   float scan = mod(floor(gl_FragCoord.y), 2.0) < 1.0 ? 0.96 : 1.0;
   float n = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
   outColor = vec4(col * scan + (n - 0.5) / 255.0, 1.0);

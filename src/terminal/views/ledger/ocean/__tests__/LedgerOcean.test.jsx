@@ -15,6 +15,7 @@ import {
 } from '../../../../ledger/ocean/riverStage';
 import { flowPhases } from '../../../../ledger/ocean/flowPhase';
 import { OCEAN_FLOW, OCEAN_ISOLATE } from '../../../../ledger/ocean/gpu/palette';
+import { FRAME_MS as CAMERA_MS } from '../camera';
 import { PULSE, PULSE_VETO } from '../../../../ledger/ocean/veinPulse';
 import { buildVeins } from '../../../../ledger/ocean/veinGeometry';
 import LedgerOcean from '../LedgerOcean';
@@ -318,6 +319,7 @@ describe('LedgerOcean HUD integration', () => {
 
   it('adds an archived verdict as a source once, and rings its site', () => {
     const m = mountLive(<LedgerOcean width={512} height={256} />);
+    m.frames(1); // the display coast (R8) uploads off the first frame: not a source upload
     const uploads = count('texImage2D');
     m.frames(2);
     expect(count('texImage2D')).toBe(uploads);
@@ -333,6 +335,7 @@ describe('LedgerOcean HUD integration', () => {
   it('never rings or sources an unlocated 0°, 0° verdict', () => {
     const V0 = { ...V, hash: 'h0', coordinates: { lat: 0, lon: 0 } };
     const m = mountLive(<LedgerOcean width={512} height={256} />);
+    m.frames(1); // the display coast (R8) uploads off the first frame: not a source upload
     const uploads = count('texImage2D');
     m.frames(2);
     m.rerender(<LedgerOcean width={512} height={256} verdicts={[V0]} latestHash="h0" />);
@@ -649,6 +652,48 @@ describe('LedgerOcean plume isolation', () => {
   });
 });
 
+describe('LedgerOcean camera', () => {
+  // The composite's uView only: the program that also takes uRes.
+  const views = () => {
+    const res = rec.log.find(([n, loc]) => n === 'uniform2f' && /:uRes$/.test(String(loc)));
+    const prog = res ? String(res[1]).replace(/:uRes$/, ':uView') : null;
+    return rec.log.filter(([n, loc]) => n === 'uniform4f' && String(loc) === prog).map((e) => e.slice(2, 6));
+  };
+
+  it('frames the lit basin over FRAME_MS, then WORLD eases back to the whole map', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:brazil" />);
+    m.frames(1);
+    expect(views().at(-1)[2]).toBeGreaterThan(300);                 // starts at the world
+    m.frames(Math.ceil(CAMERA_MS / FRAME_MS) + 2);
+    const framed = views().at(-1);
+    expect(framed[2]).toBeLessThan(40);                              // a basin, not the world
+    expect(framed[0]).toBeGreaterThan(-46); expect(framed[0]).toBeLessThan(-36);
+    const world = m.container.querySelector('[data-hud="world"]');
+    expect(world).not.toBeNull();
+    act(() => { world.click(); });
+    m.frames(Math.ceil(CAMERA_MS / FRAME_MS) + 2);
+    expect(views().at(-1)).toEqual([0, 0, 360, 180]);
+    expect(m.container.querySelector('[data-hud="world"]')).toBeNull();
+  });
+
+  it('stays on the world with nothing lit, and has no WORLD button', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} />);
+    m.frames(5);
+    expect(views().length).toBeGreaterThan(0);
+    views().forEach((v) => expect(v).toEqual([0, 0, 360, 180]));
+    expect(m.container.querySelector('[data-hud="world"]')).toBeNull();
+  });
+
+  it('moves the rings with the camera', () => {
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:brazil" />);
+    m.frames(Math.ceil(CAMERA_MS / FRAME_MS) + 3);
+    const left = parseFloat(m.container.querySelector('[data-site="preset:brazil"]').style.left);
+    expect(left).toBeGreaterThan(5); expect(left).toBeLessThan(95);
+    const far = parseFloat(m.container.querySelector('[data-site="preset:yangtze"]').style.left);
+    expect(far).toBeGreaterThan(100);                                // off the framed view
+  });
+});
+
 describe('LedgerOcean plume pulse', () => {
   const danubeSrc = () => getOceanWorld().sources.find((x) => x.id === 'preset:danube');
   const writesPerFrame = (m, n) => {
@@ -839,7 +884,8 @@ describe('LedgerOcean river stage', () => {
 
   it('keeps the lit parcels thinned to beads under reduced motion, unpulsed', () => {
     reduceMotion();
-    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    // Narrow hero: the framed Danube is ~200 px on screen, so ~67 beads at 3 px spacing.
+    const m = mountLive(<LedgerOcean width={200} height={100} activeSourceId="preset:danube" />);
     m.frames(WARM_FRAMES + 2);
     const up = particleUploads().at(-1)[2];
     const a = Array.from({ length: PARTICLES_PER_RIVER }, (_, q) => up[q * FLOATS_PER_PARTICLE + 5]);
@@ -861,7 +907,7 @@ describe('LedgerOcean river stage', () => {
 
   it('scales the mouth bloom down on a narrow hero', () => {
     const m = mountLive(<LedgerOcean width={390} height={195} activeSourceId="preset:danube" />);
-    m.frames(45);                                              // > one 1.6 Hz cycle: a crest arrives
+    m.frames(90);                                              // > two 1.6 Hz cycles: a crest arrives at its peak
     const sizes = rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uSize$/.test(String(loc))).map((e) => e[2] - 2)
       .filter((v) => v !== PARTICLE_PX);
     expect(sizes.length).toBeGreaterThan(0);

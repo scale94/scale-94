@@ -38,10 +38,12 @@ const crossesDateLine = (course) => {
   return false;
 };
 
-// Course → device px points with their km arc length.
-function project(river, W, H) {
+// Course → device px points with their km arc length, under the camera view
+// ({ cx, cy, span } degrees, 2:1; the full world by default).
+const WORLD = { cx: 0, cy: 0, span: 360 };
+function project(river, W, H, view = WORLD) {
   return river.course.map(([lon, lat], p) => ({
-    x: ((lon + 180) / 360) * W, y: ((90 - lat) / 180) * H, km: river.cum[p],
+    x: ((lon - view.cx) / view.span + 0.5) * W, y: (0.5 - (lat - view.cy) / (view.span / 2)) * H, km: river.cum[p],
   }));
 }
 
@@ -76,13 +78,13 @@ function normalAt(samples, i) {
  * per river (pairs of vertices, side −1 then +1), and per range the draw
  * window, state, on-screen length, wavelength, core fraction and mouth px.
  */
-export function buildVeins(rivers, { width, height, dpr = 1, states = new Map(), dischargeOf = () => DEFAULT_DISCHARGE }) {
+export function buildVeins(rivers, { width, height, dpr = 1, states = new Map(), dischargeOf = () => DEFAULT_DISCHARGE, view = WORLD }) {
   const W = width * dpr; const H = height * dpr;
   const built = [];
   let floats = 0;
   for (const r of rivers) {
     if (!r || r.course.length < 2 || crossesDateLine(r.course)) continue;
-    const { samples, total } = resample(project(r, W, H));
+    const { samples, total } = resample(project(r, W, H, view));
     built.push({ r, samples, total });
     floats += samples.length * 2 * FLOATS_PER_VEIN_VERTEX;
   }

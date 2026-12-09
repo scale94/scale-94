@@ -12,6 +12,7 @@ import {
 } from './hudFormat';
 import { SEAL_FLARE_MS } from './clockEase';
 import { OCEAN_ISOLATE } from '../../../ledger/ocean/gpu/palette';
+import { WORLD_VIEW, viewBox } from './camera';
 
 const INK = 'rgba(20,184,166,0.72)';
 const DIM = 'rgba(20,184,166,0.42)';
@@ -70,8 +71,8 @@ function Swatch({ color, ring }) {
   );
 }
 
-function tooltipBox(site, compact) {
-  const { left, top } = lonLatToPct(site.site[0], site.site[1]);
+function tooltipBox(site, compact, view) {
+  const { left, top } = lonLatToPct(site.site[0], site.site[1], view);
   const box = {
     position: 'absolute',
     zIndex: TIP_Z,
@@ -109,6 +110,8 @@ const OceanHud = forwardRef(function OceanHud({
   width = null,   // hero css px; the ghost label uses them to stay inside and off other rings
   height = null,
   activeId = null, // the lit river: every other ring and snap line keeps OCEAN_ISOLATE.dim of its light
+  view = WORLD_VIEW, // the camera (camera.js): rings, ticks and snap lines follow it
+  onWorld = null,    // shown as a WORLD button while framed: back to the whole map
 }, ref) {
   const dimFor = (id) => (activeId && id !== activeId ? OCEAN_ISOLATE.dim : 1);
   const clockRef = useRef(null);
@@ -189,7 +192,7 @@ const OceanHud = forwardRef(function OceanHud({
     <div
       ref={rootRef}
       style={{
-        position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none',
+        position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none', overflow: 'hidden', // framed: off-view rings clip
         font: `${compact ? HUD_FONT_PX.compact : HUD_FONT_PX.desktop}px monospace`,
         letterSpacing: `${HUD_LETTER_SPACING_EM}em`, lineHeight: 1.5, color: INK,
       }}
@@ -197,7 +200,7 @@ const OceanHud = forwardRef(function OceanHud({
       {sealLen !== null && <style>{sealKeyframes(sealLen)}</style>}
       <svg
         aria-hidden="true"
-        viewBox="0 0 360 180"
+        viewBox={viewBox(view)}
         preserveAspectRatio="none"
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
       >
@@ -223,7 +226,7 @@ const OceanHud = forwardRef(function OceanHud({
 
       <div role="group" aria-label={SITES_GROUP_LABEL}>
         {sites.map((s, i) => {
-          const { left, top } = lonLatToPct(s.site[0], s.site[1]);
+          const { left, top } = lonLatToPct(s.site[0], s.site[1], view);
           const latest = s.id === latestHash;
           const inset = compact ? (latest ? 0 : 1) : (latest ? 2 : 4);
           // A course shorter than the drawn ring sits inside it: thin the
@@ -278,7 +281,7 @@ const OceanHud = forwardRef(function OceanHud({
       {/* After the rings, so a tick draws over the ring it sits in. Phone: no
           ticks (they merge into the rings); the ring tooltip carries DO_MIN. */}
       {!compact && sites.filter((s) => s.tick).map((s) => {
-        const { left, top } = lonLatToPct(s.tick.lon, s.tick.lat);
+        const { left, top } = lonLatToPct(s.tick.lon, s.tick.lat, view);
         return (
           <span
             key={`tick:${s.id}`}
@@ -295,11 +298,11 @@ const OceanHud = forwardRef(function OceanHud({
       })}
 
       {sites.filter((s) => s.kind === 'ghost').map((s) => {
-        const { left, top } = lonLatToPct(s.site[0], s.site[1]);
+        const { left, top } = lonLatToPct(s.site[0], s.site[1], view);
         // Right of the ring; on the left if it would clip at the hero's edge;
         // nudged a ring diameter off any other ring it would cover.
         const sized = width > 0 && height > 0;
-        const px = (o) => { const p = lonLatToPct(o.site[0], o.site[1]); return [(p.left / 100) * width, (p.top / 100) * height]; };
+        const px = (o) => { const p = lonLatToPct(o.site[0], o.site[1], view); return [(p.left / 100) * width, (p.top / 100) * height]; };
         const place = ghostLabelPlacement({
           x: sized ? (left / 100) * width : 0,
           y: sized ? (top / 100) * height : 0,
@@ -329,7 +332,21 @@ const OceanHud = forwardRef(function OceanHud({
         );
       })}
 
-      <div style={{ position: 'absolute', left: 8, top: 6 }}>
+      <div data-hud="top-left" style={{ position: 'absolute', left: 8, top: 6 }}>
+        {onWorld && (
+          <>
+            <button
+              type="button"
+              data-hud="world"
+              onClick={onWorld}
+              aria-label="Show the whole world map"
+              style={{ ...controlStyle, color: INK, pointerEvents: 'auto' }}
+            >
+              ◱ WORLD
+            </button>
+            {' · '}
+          </>
+        )}
         {live ? (
           <>
             <span ref={clockRef} data-hud="clock" />
@@ -367,7 +384,7 @@ const OceanHud = forwardRef(function OceanHud({
         </div>
       )}
 
-      <div style={{ position: 'absolute', left: 8, bottom: 6, maxWidth: compact ? 'calc(100% - 16px)' : '58%' }}>
+      <div data-hud="bottom-left" style={{ position: 'absolute', left: 8, bottom: 6, maxWidth: compact ? 'calc(100% - 16px)' : '58%' }}>
         {compact && probe ? (
           <>
             <div data-hud="probe">{probe}</div>
@@ -420,7 +437,7 @@ const OceanHud = forwardRef(function OceanHud({
       </div>
 
       {!compact && (
-        <div style={{ position: 'absolute', right: 8, bottom: 6, maxWidth: '40%', textAlign: 'right' }}>
+        <div data-hud="bottom-right" style={{ position: 'absolute', right: 8, bottom: 6, maxWidth: '40%', textAlign: 'right' }}>
           <div data-hud="probe">{probe ?? PROBE_HINT}</div>
           {probe && <div style={{ color: DIM }}>{PROBE_NOTE}</div>}
         </div>
@@ -428,7 +445,7 @@ const OceanHud = forwardRef(function OceanHud({
 
       {/* Last in the HUD and on its own z-index: nothing draws over it. */}
       {focused && (
-        <div ref={tipRef} data-hud="tooltip" role="tooltip" style={tooltipBox(focused, compact)}>
+        <div ref={tipRef} data-hud="tooltip" role="tooltip" style={tooltipBox(focused, compact, view)}>
           {tooltipLines(focused).map((line, i) => <div key={i}>{line}</div>)}
         </div>
       )}

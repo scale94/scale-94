@@ -14,10 +14,11 @@ export const PARTICLE_VS = `#version 300 es
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec4 aColor;
 uniform float uSize;
+uniform vec4 uView; // camera: centre (lon/180, lat/90) and zoom (360/span, 180/spanLat)
 out vec4 vColor;
 out float vSize;
 void main() {
-  gl_Position = vec4(aPos, 0.0, 1.0);
+  gl_Position = vec4((aPos - uView.xy) * uView.zw, 0.0, 1.0);
   gl_PointSize = uSize;
   vColor = aColor;
   vSize = uSize;
