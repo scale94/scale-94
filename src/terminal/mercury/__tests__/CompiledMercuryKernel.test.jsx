@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import CompiledMercuryKernel from '../CompiledMercuryKernel';
-import { unlockMercuryKernel } from '../mercuryKernelUnlock';
+import { unlockMercuryKernel, relockMercuryKernel } from '../mercuryKernelUnlock';
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => { relockMercuryKernel(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const btnWith = (container, needle) =>

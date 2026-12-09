@@ -1,23 +1,22 @@
 // src/terminal/mercury/mercuryKernelUnlock.js — the systemless-root flag.
-// Mirrors sealedArtifact.js: storage concerns live in a storage module, wrapped
-// in try/catch (a rooted phone doesn't panic when the drawer is locked). The
-// bypass persists like Android Developer Options — flip it once, it stays.
-const STORAGE_KEY = 'mercury_kernel_v1';
+// Systemless: the flag lives in memory only. It survives walking between tabs
+// and is gone on reload, so every visit starts hidden and the seven taps are
+// earned again. (The old persisted key `mercury_kernel_v1` is no longer read.)
 const EVENT = 'mercurykernel:change';
+let unlocked = false;
 
 export function isMercuryKernelUnlocked() {
-  try { return localStorage.getItem(STORAGE_KEY) === '1'; }
-  catch { return false; }
+  return unlocked;
 }
 
 export function unlockMercuryKernel() {
-  try { localStorage.setItem(STORAGE_KEY, '1'); } catch { /* unwitnessed */ }
+  unlocked = true;
   try { window.dispatchEvent(new CustomEvent(EVENT)); } catch { /* no window */ }
 }
 
-// Dev/QA only — no UI surfaces this. Once rooted, rooted.
+// Dev/QA and tests only — no UI surfaces this; a reload relocks.
 export function relockMercuryKernel() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch { /* unwitnessed */ }
+  unlocked = false;
   try { window.dispatchEvent(new CustomEvent(EVENT)); } catch { /* no window */ }
 }
 

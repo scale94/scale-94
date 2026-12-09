@@ -3,17 +3,22 @@ import {
   isMercuryKernelUnlocked, unlockMercuryKernel, relockMercuryKernel, subscribeMercuryKernel,
 } from '../mercuryKernelUnlock';
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => { localStorage.clear(); relockMercuryKernel(); });
 
 describe('mercuryKernelUnlock', () => {
   it('starts locked', () => {
     expect(isMercuryKernelUnlocked()).toBe(false);
   });
 
-  it('unlock → locked round-trip', () => {
+  it('ignores the old persisted flag: hidden by default', () => {
+    localStorage.setItem('mercury_kernel_v1', '1');
+    expect(isMercuryKernelUnlocked()).toBe(false);
+  });
+
+  it('unlock → locked round-trip, never written to storage', () => {
     unlockMercuryKernel();
     expect(isMercuryKernelUnlocked()).toBe(true);
-    expect(localStorage.getItem('mercury_kernel_v1')).toBe('1');
+    expect(localStorage.length).toBe(0);
     relockMercuryKernel();
     expect(isMercuryKernelUnlocked()).toBe(false);
   });
