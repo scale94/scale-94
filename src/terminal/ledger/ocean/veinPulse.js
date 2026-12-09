@@ -6,13 +6,18 @@
 // Shape: a crest with a bright head and an exponential tail trailing upstream,
 // so direction reads at a glance. x ∈ [0,1) is the distance behind the crest as
 // a fraction of the wavelength. The GLSL twin lives in gpu/veinShaders.js.
-// Starting values; tuned by eye with the author at the look gate.
+// Author look gate 2026-12-09: bolder — the lit river must read as a glowing,
+// pulsing artery over the coastal plume. crestWhite: how far a crest burns
+// toward white on top of its kinetics colour (luminance only; hue is kept in
+// the trough and the tail).
 
 export const PULSE = Object.freeze({
-  hz: 1.6, amp: 0.85, base: 0.35, tail: 6,
+  hz: 1.6, amp: 1.4, base: 0.45, tail: 6, crestWhite: 0.45,
   lambdaFrac: 0.25, lambdaMinPx: 18, lambdaMaxPx: 48,
 });
-export const PULSE_VETO = Object.freeze({ hz: 2.4, amp: 1.0, base: 0.45, tint: [1, 0.09, 0.2], tintMix: 0.6 });
+export const PULSE_VETO = Object.freeze({
+  hz: 2.4, amp: 1.8, base: 0.55, crestWhite: 0.6, tint: [1, 0.09, 0.2], tintMix: 0.6,
+});
 export const MOUTH = Object.freeze({ envelope: 4, gainAmp: 0.6, bloomPx: [6, 22] });
 
 const fract = (x) => x - Math.floor(x);
@@ -63,4 +68,11 @@ export function bloomAt(phase) {
 export function parcelCarrier(sPx, { crest, lambdaPx, base = PULSE.base, amp = PULSE.amp, tail = PULSE.tail, aaPx = 1.5 }) {
   const x = crest - sPx / lambdaPx;
   return (base + amp * pulseAt(x - Math.floor(x), aaPx / lambdaPx, tail)) / (base + amp);
+}
+
+// Bloom sizes are tuned on a 1024 css px hero; a phone hero shrinks them in
+// proportion so a 22 px flash never swallows a small coastline (look gate).
+const BLOOM_REF_WIDTH = 1024;
+export function bloomScale(heroCssWidth) {
+  return Math.min(1, Math.max(0.25, heroCssWidth / BLOOM_REF_WIDTH));
 }

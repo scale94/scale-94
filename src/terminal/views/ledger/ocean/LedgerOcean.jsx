@@ -28,7 +28,7 @@ import { createOceanGpu } from '../../../ledger/ocean/gpu/oceanGpu';
 import { createParticleLayer } from '../../../ledger/ocean/gpu/particleLayer';
 import { createVeinLayer } from '../../../ledger/ocean/gpu/veinLayer';
 import { buildVeins, nearestVein, arcPxAt } from '../../../ledger/ocean/veinGeometry';
-import { PULSE, PULSE_VETO, crestOffset, mouthPhase, mouthGain, bloomAt, parcelCarrier } from '../../../ledger/ocean/veinPulse';
+import { PULSE, PULSE_VETO, crestOffset, mouthPhase, mouthGain, bloomAt, bloomScale, parcelCarrier } from '../../../ledger/ocean/veinPulse';
 import { veinStates } from './activeVein';
 import { riverState } from '../../../ledger/ocean/kinetics';
 import {
@@ -272,6 +272,7 @@ export default function LedgerOcean({
           base: veto ? PULSE_VETO.base : PULSE.base,
           tint: veto ? PULSE_VETO.tint : undefined,
           tintMix: veto ? PULSE_VETO.tintMix : 0,
+          crestWhite: veto ? PULSE_VETO.crestWhite : PULSE.crestWhite,
         };
       }
       layer.draw(rg, { carrier, aaPx: 1.5 * scale });
@@ -378,7 +379,7 @@ export default function LedgerOcean({
     }
     layer.draw(0, fillRef.current.n, PARTICLE_PX * scale);
     if (frac !== null) layer.draw(fillRef.current.n, 1, FLARE_PX * scale);
-    if (bloom) layer.draw(fillRef.current.n + (frac !== null ? 1 : 0), 1, bloom.sizePx * scale);
+    if (bloom) layer.draw(fillRef.current.n + (frac !== null ? 1 : 0), 1, bloom.sizePx * bloomScale(sizeRef.current.width) * scale);
   };
 
   const draw = (host, { now, dt, tsec, hidden, reducedMotion: rm }) => {

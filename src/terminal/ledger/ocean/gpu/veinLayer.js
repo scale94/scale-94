@@ -7,8 +7,8 @@ import { VEIN_VS, VEIN_FS } from './veinShaders';
 import { FLOATS_PER_VEIN_VERTEX } from '../veinGeometry';
 import { PULSE } from '../veinPulse';
 
-const HALO = 0.45;
-const UNIFORMS = ['uCoreFrac', 'uHalo', 'uCarrierOn', 'uCrest', 'uAmp', 'uBase', 'uTail', 'uAaPx', 'uTint', 'uTintMix'];
+const HALO = 0.7; // look gate 2026-12-09: the halo carries the glow
+const UNIFORMS = ['uCoreFrac', 'uHalo', 'uCarrierOn', 'uCrest', 'uAmp', 'uBase', 'uTail', 'uAaPx', 'uTint', 'uTintMix', 'uCrestWhite'];
 
 export function createVeinLayer(gl) {
   const prog = buildProgram(gl, VEIN_VS, VEIN_FS, { label: 'ocean:veins' });
@@ -47,6 +47,7 @@ export function createVeinLayer(gl) {
       const tint = carrier?.tint ?? [1, 1, 1];
       gl.uniform3f(U.uTint, tint[0], tint[1], tint[2]);
       gl.uniform1f(U.uTintMix, carrier?.tintMix ?? 0);
+      gl.uniform1f(U.uCrestWhite, carrier?.crestWhite ?? 0);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.drawArrays(gl.TRIANGLE_STRIP, range.first, range.count);

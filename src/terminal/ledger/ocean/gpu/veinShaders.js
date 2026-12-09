@@ -35,6 +35,7 @@ uniform float uBase;
 uniform float uTail;
 uniform float uAaPx;
 uniform vec3 uTint;
+uniform float uCrestWhite; // a crest burns toward white by this much
 uniform float uTintMix;
 out vec4 outColor;
 
@@ -52,8 +53,11 @@ void main() {
   float gain = 1.0;
   if (uCarrierOn > 0.5) {
     float x = fract(uCrest - vS / vLambda);
-    gain = uBase + uAmp * pulseAt(x, uAaPx / vLambda);
+    float pk = pulseAt(x, uAaPx / vLambda);
+    gain = uBase + uAmp * pk;
     rgb = mix(rgb, uTint, uTintMix);
+    rgb = rgb * gain + vec3(uCrestWhite * pk);
+    gain = 1.0;
   }
   outColor = vec4(rgb * gain, vColor.a * cover);
 }`;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PULSE, wavelengthPx, pulseAt, crestOffset, mouthPhase, mouthEnvelope, mouthGain,
-  bloomAt, parcelCarrier,
+  bloomAt, parcelCarrier, bloomScale, PULSE_VETO,
 } from '../veinPulse';
 
 describe('vein pulse maths', () => {
@@ -65,5 +65,22 @@ describe('parcelCarrier', () => {
     const trough = parcelCarrier((crest + 0.1) * lambda, { crest, lambdaPx: lambda });   // x = fract(−0.1) = 0.9
     expect(trough).toBeCloseTo((PULSE.base + PULSE.amp * pulseAt(0.9, 1.5 / lambda)) / (PULSE.base + PULSE.amp), 6);
     expect(trough).toBeLessThan(0.5);
+  });
+});
+
+describe('bloomScale', () => {
+  it('shrinks the mouth bloom in proportion on narrow heroes, never above 1', () => {
+    expect(bloomScale(1024)).toBe(1);
+    expect(bloomScale(2000)).toBe(1);
+    expect(bloomScale(390)).toBeCloseTo(390 / 1024, 6);
+    expect(bloomScale(100)).toBeGreaterThan(0.2);
+  });
+});
+
+describe('crest glow (author look gate 2026-12-09)', () => {
+  it('crests burn toward white, harder on the veto vein', () => {
+    expect(PULSE.crestWhite).toBeGreaterThan(0);
+    expect(PULSE_VETO.crestWhite).toBeGreaterThan(PULSE.crestWhite);
+    expect(PULSE_VETO.amp).toBeGreaterThan(PULSE.amp);
   });
 });

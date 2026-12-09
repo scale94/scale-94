@@ -15,7 +15,7 @@ import {
 } from '../../../../ledger/ocean/riverStage';
 import { flowPhases } from '../../../../ledger/ocean/flowPhase';
 import { OCEAN_FLOW } from '../../../../ledger/ocean/gpu/palette';
-import { PULSE } from '../../../../ledger/ocean/veinPulse';
+import { PULSE, PULSE_VETO } from '../../../../ledger/ocean/veinPulse';
 import { buildVeins } from '../../../../ledger/ocean/veinGeometry';
 import LedgerOcean from '../LedgerOcean';
 
@@ -791,6 +791,26 @@ describe('LedgerOcean river stage', () => {
     expect(lit.length).toBeLessThan(PARTICLES_PER_RIVER / 2);
     // No carrier: the lit beads keep their kinetics alpha (the carrier swings it > 2×).
     expect(Math.max(...lit) / Math.min(...lit)).toBeLessThan(1.5);
+  });
+
+  it('sends the crest glow to the lit vein: normal, then harder on veto', () => {
+    const glow = () => rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uCrestWhite$/.test(String(loc))).map((e) => e[2]);
+    const m = mountLive(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" />);
+    m.frames(2);
+    expect(glow()).toContain(PULSE.crestWhite);
+    m.rerender(<LedgerOcean width={1024} height={512} activeSourceId="preset:danube" activeTone="veto" />);
+    m.frames(2);
+    expect(glow()).toContain(PULSE_VETO.crestWhite);
+  });
+
+  it('scales the mouth bloom down on a narrow hero', () => {
+    const m = mountLive(<LedgerOcean width={390} height={195} activeSourceId="preset:danube" />);
+    m.frames(45);                                              // > one 1.6 Hz cycle: a crest arrives
+    const sizes = rec.log.filter(([n, loc]) => n === 'uniform1f' && /:uSize$/.test(String(loc))).map((e) => e[2] - 2)
+      .filter((v) => v !== PARTICLE_PX);
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(Math.max(...sizes)).toBeGreaterThan(20 * 390 / 1024);   // a full bloom was seen
+    sizes.forEach((v) => expect(v).toBeLessThanOrEqual(22 * 390 / 1024 + 1e-6));
   });
 
   it('glides between sim steps: parcels move every frame on wall time with no step taken', () => {

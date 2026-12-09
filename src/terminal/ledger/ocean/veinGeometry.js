@@ -15,7 +15,7 @@ import { wavelengthPx } from './veinPulse';
 export const FLOATS_PER_VEIN_VERTEX = 9; // clip x, clip y, r, g, b, a, sPx, side, lambdaPx
 export const NEUTRAL_RGB = [0.36, 0.42, 0.45];
 export const VEIN_STATE = Object.freeze({
-  rest: { corePx: 1, haloPx: 0, alpha: 0.35 },
+  rest: { corePx: 1, haloPx: 0, alpha: 0.35, dimAlpha: 0.12 }, // dimAlpha: while another river is lit
   hover: { corePx: 1.5, haloPx: 3, alpha: 0.55 },
   active: { corePx: null, haloPx: null, alpha: 1 },
 });
@@ -24,7 +24,7 @@ const DEFAULT_DISCHARGE = 1000;
 
 export function activeCorePx(dischargeM3s) {
   const q = Number.isFinite(dischargeM3s) && dischargeM3s > 0 ? dischargeM3s : DEFAULT_DISCHARGE;
-  return Math.min(3.5, Math.max(1.5, 1.5 + 0.5 * Math.log10(q / 100)));
+  return Math.min(5, Math.max(2.5, 2.5 + 0.75 * Math.log10(q / 100)));
 }
 
 function widths(state, discharge) {
@@ -89,6 +89,7 @@ export function buildVeins(rivers, { width, height, dpr = 1, states = new Map(),
   const data = new Float32Array(floats);
   const ranges = [];
   const col = new Float32Array(4);
+  const restAlpha = [...states.values()].includes('active') ? VEIN_STATE.rest.dimAlpha : VEIN_STATE.rest.alpha;
   let v = 0;
   for (const { r, samples, total } of built) {
     const state = states.get(r.id) ?? 'rest';
@@ -100,7 +101,7 @@ export function buildVeins(rivers, { width, height, dpr = 1, states = new Map(),
     for (let i = 0; i < samples.length; i++) {
       const p = samples[i];
       if (state === 'rest') {
-        col.set([...NEUTRAL_RGB, VEIN_STATE.rest.alpha * alphaScale]);
+        col.set([...NEUTRAL_RGB, restAlpha * alphaScale]);
       } else {
         const t = r.courseKm > 0 ? (p.km / r.courseKm) * r.travelDays : 0;
         particleColor(riverState(r.kernel, t, r.hyd), r.sat, alphaScale * VEIN_STATE[state].alpha, col, 0);

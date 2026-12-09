@@ -90,10 +90,11 @@ describe('nearestVein', () => {
 });
 
 describe('activeCorePx', () => {
-  it('grows with log discharge, clamped 1.5–3.5', () => {
-    expect(activeCorePx(100)).toBe(1.5);
-    expect(activeCorePx(16570)).toBeCloseTo(2.61, 2);
-    expect(activeCorePx(1e9)).toBe(3.5);
+  it('grows with log discharge, clamped 2.5–5', () => {
+    // Author look gate 2026-12-09: bolder — 2.5–5 px core, halo 3× core.
+    expect(activeCorePx(100)).toBe(2.5);
+    expect(activeCorePx(16570)).toBeCloseTo(4.16, 2);
+    expect(activeCorePx(1e9)).toBe(5);
   });
 });
 
@@ -112,5 +113,17 @@ describe('arcPxAt', () => {
     expect(Math.abs(half - 0.5)).toBeGreaterThan(0.1);      // the old f·coursePx would be 0.5
     let prev = -1;
     for (let k = 0; k <= 20; k++) { const s = arcPxAt(rg, (k / 20) * r.courseKm); expect(s).toBeGreaterThanOrEqual(prev); prev = s; }
+  });
+});
+
+describe('rest dimming', () => {
+  it('every other river dims further while one is lit, like a medical trace', () => {
+    const rivers = [river('a', STRAIGHT), river('b', [[-37.5, 10], [37.5, 10]])];
+    const quiet = buildVeins(rivers, { ...VIEW, states: new Map() });
+    const lit = buildVeins(rivers, { ...VIEW, states: new Map([['a', 'active']]) });
+    const restB = (b) => vert(b.data, b.ranges.find((r) => r.id === 'b').first)[5];
+    expect(restB(quiet)).toBeCloseTo(VEIN_STATE.rest.alpha, 6);
+    expect(restB(lit)).toBeCloseTo(VEIN_STATE.rest.dimAlpha, 6);
+    expect(VEIN_STATE.rest.dimAlpha).toBeLessThan(VEIN_STATE.rest.alpha / 2);
   });
 });
