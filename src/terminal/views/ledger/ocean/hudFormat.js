@@ -25,6 +25,7 @@ export const COMPACT_BELOW_PX = 640;            // hero width below which the HU
 export const PROBE_NOISE_FLOOR = 1e-6;         // |x| below this is float noise: the probe prints 0
 export const VEIN_HIT_PX = 6;                   // mouse: a course this close (css px) highlights and picks
 export const VEIN_TAP_RADIUS_PX = 14;           // finger / pen: a 28 px target around the course
+export const MOUTH_HIT_PX = 14;                 // mouse or finger: a mouth-only river has no course, so this radius round its mouth picks it
 export const RING_TAP_RADIUS_PX = 6;            // compact: a tap this close (css px) to a ring centre opens it
 export const PARTICLE_PX = 3.5;                 // lit-river bead size, css px (look gate 2026-12-09: bolder)
 export const FLARE_PX = 7;                      // the seal flare, css px

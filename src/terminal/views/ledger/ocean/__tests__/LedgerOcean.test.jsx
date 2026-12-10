@@ -282,12 +282,13 @@ describe('LedgerOcean HUD integration', () => {
     const m = mountLive(<LedgerOcean width={360} height={180} />);
     const canvas = screen.getByLabelText(/Ledger ocean/);
     canvas.getBoundingClientRect = () => ({ ...RECT, width: 360, height: 180, right: 360, bottom: 180 });
-    act(() => { fireEvent.pointerDown(canvas, { pointerType: 'touch', clientX: 180, clientY: 90 }); });
-    act(() => { fireEvent.pointerUp(canvas, { pointerType: 'touch', clientX: 180, clientY: 90 }); });
+    // Open Pacific (140°W): 0°, 0° is within the Niger mouth's tap halo.
+    act(() => { fireEvent.pointerDown(canvas, { pointerType: 'touch', clientX: 40, clientY: 90 }); });
+    act(() => { fireEvent.pointerUp(canvas, { pointerType: 'touch', clientX: 40, clientY: 90 }); });
     m.frames(1);
-    expect(screen.getByText(/^0\.0°N 0\.0°E · ΔT/)).toBeTruthy();
+    expect(screen.getByText(/^0\.0°N 140\.0°W · ΔT/)).toBeTruthy();
     act(() => { vi.advanceTimersByTime(PROBE_TAP_HOLD_MS); });
-    expect(screen.queryByText(/^0\.0°N 0\.0°E/)).toBeNull();
+    expect(screen.queryByText(/^0\.0°N 140\.0°W/)).toBeNull();
   });
 
   it('does not probe a touch that moves (a scroll starting on the hero)', () => {
@@ -1164,5 +1165,44 @@ describe('LedgerOcean river picking', () => {
     press(m.canvas, 'mouse', onDanube());
     m.frames(settle);
     expect(left()).toBeCloseTo(framed, 0);
+  });
+
+  // Mouth-only catalog rivers have no course to hit: a halo around the mouth stands in for it.
+  const nearAmazon = (dy, w = 512, h = 256) => {
+    const [lon, lat] = getOceanWorld().sources.find((x) => x.id === 'catalog:amazon').course[0];
+    return { clientX: ((lon + 180) / 360) * w, clientY: ((90 - lat) / 180) * h - dy };
+  };
+
+  it('a click 12 px from a mouth-only river picks it and shows its tooltip', () => {
+    const m = mountPick();
+    press(m.canvas, 'mouse', nearAmazon(12));
+    expect(m.onPickRiver).toHaveBeenCalledWith('catalog:amazon');
+    expect(m.container.querySelector('[data-hud="tooltip"]')).not.toBeNull();
+  });
+
+  it('17 px from the mouth picks nothing', () => {
+    const m = mountPick();
+    press(m.canvas, 'mouse', nearAmazon(17));
+    press(m.canvas, 'touch', nearAmazon(17));
+    expect(m.onPickRiver).not.toHaveBeenCalled();
+  });
+
+  it('a phone tap 12 px from the mouth picks it without probing the water', () => {
+    const onPickRiver = vi.fn();
+    const m = mountLive(<LedgerOcean width={360} height={180} onPickRiver={onPickRiver} />);
+    m.frames(2);
+    const reads = count('readPixels');
+    const canvas = screen.getByLabelText(/Ledger ocean/);
+    canvas.getBoundingClientRect = () => ({ ...RECT, width: 360, height: 180, right: 360, bottom: 180 });
+    press(canvas, 'touch', nearAmazon(12, 360, 180));
+    m.frames(8);
+    expect(onPickRiver).toHaveBeenCalledWith('catalog:amazon');
+    expect(count('readPixels')).toBe(reads);
+  });
+
+  it('shows a pointer cursor around a mouth-only river', () => {
+    const m = mountPick();
+    act(() => { fireEvent.pointerMove(m.canvas, { pointerType: 'mouse', ...nearAmazon(12) }); });
+    expect(m.canvas.style.cursor).toBe('pointer');
   });
 });

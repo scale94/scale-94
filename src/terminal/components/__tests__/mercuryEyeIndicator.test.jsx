@@ -155,4 +155,12 @@ describe('MercuryEyeIndicator — observerStore wiring', () => {
     const w = bus.emits.filter(e => e.kind === 'eye_whisper');
     expect(w).toEqual([]);
   });
+
+  // A native title pops the browser's own tooltip over the eye's gold one (author ruling 2026-12-10).
+  it('has an accessible name and no native title', () => {
+    const { container } = mount();
+    const button = container.querySelector('[role="button"]');
+    expect(button.getAttribute('aria-label')).toBe('Open Mercury — observer view');
+    expect(button.hasAttribute('title')).toBe(false);
+  });
 });

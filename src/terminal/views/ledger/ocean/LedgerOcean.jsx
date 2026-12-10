@@ -50,7 +50,7 @@ import OceanHud from './OceanHud';
 import { FRAME_MS, WORLD_VIEW, basinView, easeInOut, lerpView, sameView, viewVec4 } from './camera';
 import {
   COMPACT_BELOW_PX, DEFAULT_COMPRESSION, FLARE_PX, PARTICLE_PX, PROBE_INTERVAL_MS, PROBE_TAP_HOLD_MS,
-  RING_TAP_RADIUS_PX, VEIN_HIT_PX, VEIN_TAP_RADIUS_PX, describeSites, formatProbe, nextCompression, pickSite, pointerToLonLat,
+  MOUTH_HIT_PX, RING_TAP_RADIUS_PX, VEIN_HIT_PX, VEIN_TAP_RADIUS_PX, describeSites, formatProbe, nextCompression, pickSite, pointerToLonLat,
 } from './hudFormat';
 
 const CONTEXT_OPTIONS = { alpha: false, antialias: false, premultipliedAlpha: false };
@@ -795,16 +795,26 @@ export default function LedgerOcean({
     return nearestVein(built, (clientX - r.left) * k, (clientY - r.top) * k, radiusPx * k)?.id ?? null;
   }, []);
 
-  // Hover: the vein under the mouse brightens (desktop only).
+  // The mouth-only (catalog) river whose mouth is within MOUTH_HIT_PX, or null.
+  const mouthAt = useCallback((clientX, clientY) => {
+    const el = canvasRef.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const mouths = sitesRef.current.filter((s) => s.kind === 'catalog');
+    return pickSite(mouths, clientX - r.left, clientY - r.top, r.width, r.height, MOUTH_HIT_PX, viewRef.current);
+  }, []);
+
+  // Hover (desktop only): the vein under the mouse brightens; a course or a
+  // mouth within reach shows the pointer cursor.
   const hoverAt = useCallback((clientX, clientY) => {
-    const id = veinAt(clientX, clientY, VEIN_HIT_PX);
+    const id = veinAt(clientX, clientY, VEIN_HIT_PX) ?? mouthAt(clientX, clientY);
     if (id !== hoverRef.current) {
       hoverRef.current = id;
       setHoverId(id);
       dirtyRef.current = true; // a held reduced-motion frame repaints for the new state
       requestFrameRef.current();
     }
-  }, [veinAt]);
+  }, [veinAt, mouthAt]);
 
   // A newly lit river releases the WORLD pin.
   useEffect(() => { setWorldPinned(false); }, [activeSourceId]);
@@ -906,7 +916,10 @@ export default function LedgerOcean({
     if (mouse ? e.button > 0 : !start) return;
     if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= TAP_SLOP_PX) return;
     const ring = compactRef.current ? pickRing(e.clientX, e.clientY) : null;
-    const river = ring ?? veinAt(e.clientX, e.clientY, mouse ? VEIN_HIT_PX : VEIN_TAP_RADIUS_PX);
+    // A drawn course beats a mouth's wider halo.
+    const river = ring
+      ?? veinAt(e.clientX, e.clientY, mouse ? VEIN_HIT_PX : VEIN_TAP_RADIUS_PX)
+      ?? mouthAt(e.clientX, e.clientY);
     if (river !== null) {
       clearTimeout(tapTimerRef.current);
       clearProbe();
@@ -917,7 +930,7 @@ export default function LedgerOcean({
     requestFrameRef.current();
     clearTimeout(tapTimerRef.current);
     tapTimerRef.current = setTimeout(clearProbe, PROBE_TAP_HOLD_MS);
-  }, [probeAt, clearProbe, pickRing, veinAt, selectRiver]);
+  }, [probeAt, clearProbe, pickRing, veinAt, mouthAt, selectRiver]);
 
   const cycleCompression = useCallback(() => setDps((d) => nextCompression(d)), []);
 

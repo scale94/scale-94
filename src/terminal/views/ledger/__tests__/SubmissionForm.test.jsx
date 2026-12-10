@@ -154,6 +154,18 @@ describe('SubmissionForm preset request (a preset river tapped on the map)', () 
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  // Author ruling 2026-12-10: a map pick is "load this basin", so typed numbers never survive it.
+  it('overwrites values typed by hand', () => {
+    const view = (request) => <SubmissionForm onSubmit={() => {}} loading={false} presetRequest={request} onPresetRequestDone={() => {}} />;
+    const r = render(view(null));
+    const input = (name) => r.container.querySelector(`[data-field="${name}"] input`);
+    fireEvent.change(input('lat'), { target: { value: '1.5' } });
+    fireEvent.change(input('bod'), { target: { value: '99' } });
+    r.rerender(view({ key: 'danube' }));
+    expect(input('lat').value).toBe(String(danube.lat));
+    expect(input('bod').value).toBe(String(danube.bod));
+  });
+
   it('applies a request already waiting when the form mounts', () => {
     const { container } = render(<SubmissionForm onSubmit={() => {}} loading={false} presetRequest={{ key: 'danube' }} onPresetRequestDone={() => {}} />);
     expect(container.querySelector('[data-field="lat"] input').value).toBe(String(danube.lat));

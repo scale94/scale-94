@@ -199,7 +199,6 @@ export default function MercuryEyeIndicator({ activeTab, onNavigate, lastKernelA
       onClick={onNavigate}
       role="button"
       aria-label="Open Mercury — observer view"
-      title="◉ COMPILE YOUR DENIAL"
     >
       {/* ── Observer phrase — under the masthead border, left-aligned with the eye ── */}
       {slot && slotPos && typeof document !== 'undefined' && createPortal(
