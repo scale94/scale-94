@@ -22,44 +22,44 @@ export const TAB_PIECES = Object.entries(PIECE_TAB).reduce((acc, [piece, tab]) =
 // separators, no verbs aimed at UI. Idle whispers reuse the target's lines.
 export const RIDDLES = {
   'mercury.flick': [
-    'quicksilver sulks when left alone',
-    'a flick of the wrist is a flick of the will',
-    'the messenger only runs when pushed',
+    'give it a spin · the crust caves in',
+    'a twist of the wrist melts stone into mist',
+    'quick hands make quicksilver',
   ],
   'bsky.trend': [
     "the sky won't stop saying one word · catch it",
     'pin a rumour to the wind',
-    'the crowd hums a name · keep it',
+    'the crowd hums a name',
   ],
   'accretion.collide': [
     'two minds fall faster together',
-    'seat a pair of thinkers · let the light bend',
+    'two minds collide · follow their stride',
     'thought gathers mass in collision',
   ],
   'lunar.phase': [
     'the moon wears a perfume per phase',
-    'mark the moon and it marks you back',
-    'dryness is a calendar · choose a night',
+    'mark the moon to bend the loom',
+    'dryness is a calendar · choose a light to ignite your night',
   ],
   'scent.collide': [
     'let scent be your accent',
-    'two notes · one collision · a new accord',
+    'two notes · one collision · a new accord, can you afford?',
     'the nose knows what the mind collides',
   ],
   'chaos.pick': [
     'the sphere speaks louder in pairs',
     'order is a rumour · fork it',
-    'pick two and the chaos picks you',
+    'pick two and the chaos orders you',
   ],
   'sol.release': [
-    'the sun throws tantrums at whoever faces it',
+    'the sun fuses your confusion',
     'snap the star · something leaves for you',
     'light takes eight minutes to forgive',
   ],
   'crypto.seal': [
     'a secret kept is a secret sealed',
-    'lock something small · see who notices',
-    'lattices remember what you hide',
+    'a small lock outlives the locksmith',
+    "hide it in noise · the lattice won't tell",
   ],
   'ledger.write': [
     'the tide signs whatever you confess',
@@ -72,22 +72,22 @@ export const RIDDLES = {
     'the dead letter wants a reader',
   ],
   'ecocide.growth': [
-    'growth has a dial and a bill',
-    "turn up more · count what's left",
-    'the earth keeps the receipts',
+    'the green line climbs · the green dies',
+    'every notch up is a river down',
+    'the soil remembers every loan',
   ],
   'surveillance.privacy': [
     'someone reads over your shoulder · read back',
     'privacy is a drawer · it opens both ways',
-    'the watcher has a watcher',
+    'the watcher has a watchdog',
   ],
   'kernel.run': [
-    'the terminal answers only to verbs',
-    'load a mind · then make it run',
-    'a kernel at rest is a kernel denied',
+    'the cursor blinks · the pupil shrinks',
+    'nothing executes until you do',
+    'an idle kernel is a loaded silence',
   ],
   'altar.ignite': [
-    'three bones aligned · the altar is listening',
+    'four bones aligned · the altar is listening',
     'four is a body · five is a soul',
     'the fifth element waits beneath the mercury',
   ],

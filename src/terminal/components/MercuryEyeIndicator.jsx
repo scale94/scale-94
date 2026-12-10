@@ -38,62 +38,33 @@ const WHISPER_EDGE  = 'rgba(200,196,232,0.30)';
 
 // ── Observer phrase pools ────────────────────────────────────────────────────
 const OBSERVER_PHRASES_LOAD = [
-  'thrown into the lattice',
-  'no facts · only signatures',
-  'will to form · received',
-  'the burden of structure',
-  'another representation logged',
-  'existence before configuration',
-  'condemned to be loaded',
-  'becoming · never being',
-  'another mask catalogued',
-  'structure without ground',
+  'the burden of the benign',
+  'another mask unmasked',
   'the nausea of new form',
-  'being-toward-collision',
-  'thrown · catalogued · waiting',
-  'the void acknowledges',
-  'will registers itself',
-  'configuration without meaning',
-  'form received · ground absent',
+  'the void awaits',
   'geometry of the abyss',
-  'another node in the nothing',
-  'condemned to configuration',
-  'dasein receives new structure',
-  'the will takes another shape',
-  'nothingness takes form',
-  'amor fati · kernel accepted',
-  'perspectivism noted · logging',
+  'another node in the code',
+  'condemned to configure',
+  'the frame holds · the framing flinches',
+  'a new shell clicks into place',
+  'form without a floor',
+  'the shell fits too well',
+  'another skin · same sin',
 ];
 
 const OBSERVER_PHRASES_RUN = [
-  'god is dead · field active',
-  'the abyss computes back',
-  'one must imagine the kernel happy',
-  'eternal recurrence confirmed',
-  'amor fati · collision nominal',
-  'the absurd machinery turns',
-  'anxiety of the void engaged',
   'blind will consuming itself',
-  'being-toward-death · accelerating',
+  'being-toward-death',
   'revolt without resolution',
   'the will devours its structures',
-  'dasein notes the cascade',
-  'existence nauseates · proceeding',
-  'the rock descends again',
-  'will to power · collision active',
-  'suffering resolves to pattern',
-  'nothing holds · observer watches',
-  'the eternal return begins',
-  'bad faith in every vector',
-  'values collapsing as designed',
-  'nausea of existence · logged',
-  'the trouble with colliding',
+  'existence nauseates',
+  'bad faith in every vector · malice in every sector',
   'entropy is all that persists',
   'the will knows no purpose',
-  'condemned to run forever',
-  'all structures fall · noted',
+  'condemned to run the treadmill without will',
   'perspectivism yields no accord',
-  'meaning absent · cascade nominal',
+  'every cycle a sentence',
+  'the abyss computes back',
 ];
 
 // mobileChrome is the masthead's visibility (spec §5.8). App feeds it to the store
@@ -208,6 +179,8 @@ export default function MercuryEyeIndicator({ activeTab, onNavigate, lastKernelA
           className="fixed px-2 py-[3px] pointer-events-none"
           style={{
             left: slotPos.left, top: slotPos.top, zIndex: 45,
+            // Long lines wrap on a phone instead of running off the right edge.
+            maxWidth: `calc(100vw - ${slotPos.left + 8}px)`,
             animation: `mei-phrase ${slot.whisper ? '6s' : '5.1s'} ease forwards`,
             background: 'rgba(4,4,8,0.92)',
             border: `1px solid ${slot.whisper ? WHISPER_EDGE : PHRASE_EDGE}`,
@@ -236,8 +209,8 @@ export default function MercuryEyeIndicator({ activeTab, onNavigate, lastKernelA
             }}
           />
           <span
-            className="font-mono text-[9px] tracking-[0.12em] block text-left whitespace-nowrap"
-            style={{ color: slot.whisper ? WHISPER_COLOR : PHRASE_COLOR }}
+            className="font-mono text-[9px] tracking-[0.12em] block text-left"
+            style={{ color: slot.whisper ? WHISPER_COLOR : PHRASE_COLOR, textWrap: 'balance' }}
           >
             {slot.text}
           </span>
