@@ -1205,7 +1205,9 @@ const App = () => {
                 -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
                 clip-path: polygon(50% 5.4%, 89.8% 27.2%, 89.8% 72.8%, 50% 94.6%, 10.2% 72.8%, 10.2% 27.2%);
               }
-              .eye-hud-badge > * {
+              /* Only the lens, never the eye's wrapper: its tooltip hangs below
+                 the hexagon and a clip there cut it down to three letters. */
+              .eye-hud-badge .eye-hud-lens {
                 pointer-events: auto;
                 clip-path: polygon(50% 5.4%, 89.8% 27.2%, 89.8% 72.8%, 50% 94.6%, 10.2% 72.8%, 10.2% 27.2%);
               }

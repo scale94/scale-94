@@ -122,6 +122,16 @@ describe('MercuryEyeIndicator — observerStore wiring', () => {
     expect(amber).toBeDefined();
   });
 
+  // The phone HUD clips .eye-hud-lens to a hexagon (App.jsx). clip-path cuts every
+  // descendant, so the tooltip must sit outside it: inside, it showed as "OMP".
+  it('the hex-clipped lens holds the eye and not the tooltip', () => {
+    const { container } = mount();
+    const lens = container.querySelector('.eye-hud-lens');
+    expect(lens.querySelector('[data-eye-stub]')).not.toBeNull();
+    expect(lens.textContent).not.toContain('COMPILE YOUR DENIAL');
+    expect(container.textContent).toContain('COMPILE YOUR DENIAL');
+  });
+
   it('no_setInterval_seal_poll', () => {
     const spy = vi.spyOn(globalThis, 'setInterval');
     mount();

@@ -230,26 +230,31 @@ export default function MercuryEyeIndicator({ activeTab, onNavigate, lastKernelA
         }
       `}</style>
       {/* The living eye — WebGL nebula pupil in a hexagon lens. */}
-      <ObserverEye
-        ref={eyeRef}
-        state={eyeState}
-        tint={tint}
-        gaze={gaze}
-        pulse={pulse}
-        thread={thread}
-        shimmer={shimmer}
-        baseState={baseState}
-        getLean={getLean}
-        driven
-        size={64}
-        className="transition-transform duration-300 group-hover:scale-110"
-      />
+      {/* .eye-hud-lens is what the phone HUD clips to a hexagon (App.jsx). Keep
+          anything that must read outside it: clip-path cuts all descendants. */}
+      <div className="eye-hud-lens" style={{ width: 64, height: 64 }}>
+        <ObserverEye
+          ref={eyeRef}
+          state={eyeState}
+          tint={tint}
+          gaze={gaze}
+          pulse={pulse}
+          thread={thread}
+          shimmer={shimmer}
+          baseState={baseState}
+          getLean={getLean}
+          driven
+          size={64}
+          className="transition-transform duration-300 group-hover:scale-110"
+        />
+      </div>
       {/* Tooltip — only on hover, very subtle. Pulled up under the hex's lower
           taper so both lines stay inside the h-24 masthead (top-full + margin
           used to clip at the header's bottom edge); left-anchored since the eye
-          now sits at the masthead's left edge. */}
+          now sits at the masthead's left edge. On a phone there is no masthead:
+          it drops below the badge on its own dark plate, over the page. */}
       <div
-        className="absolute left-0 top-full -mt-4 pointer-events-none opacity-0 group-hover:opacity-100"
+        className="absolute left-0 top-full -mt-4 max-md:mt-0 max-md:px-2 max-md:py-1 max-md:bg-[rgba(4,4,8,0.92)] pointer-events-none opacity-0 group-hover:opacity-100"
         style={{ transition: 'opacity 0.35s ease-out 0.15s' }}
       >
         <div className="text-[9px] font-mono tracking-[0.2em] uppercase whitespace-nowrap text-left"
