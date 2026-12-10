@@ -66,7 +66,7 @@ describe('visitorFrame — the matrix slots and bodies', () => {
     expect(f.n).toBe(1);
     expect(f.k[0]).toBe(VIS_PLUME);
     expect(f.k[3]).toBe(0); // Hg vapour keeps the plume's own look (plan Q-1)
-    expect(f.vis[3]).toBeCloseTo(PLUME_W, 9);
+    expect(f.vis[3]).toBeCloseTo(PLUME_W, 7); // a Float32Array
     const ax = [f.ax[0], f.ax[1], f.ax[2]];
     expect(Math.hypot(...ax)).toBeCloseTo(1, 5);
     expect(ax[0] * v.dirWorld[0] + ax[1] * v.dirWorld[1] + ax[2] * v.dirWorld[2]).toBeGreaterThan(0);

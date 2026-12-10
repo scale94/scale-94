@@ -13,11 +13,11 @@ import { surfaceTempK, hgPhase } from './mercuryThermal';
 import { LIQUID_TAU } from './mercuryWaves';
 
 export const IMPACT_TILT_DEG = 40;
-export const CRATER_RADIUS_RAD = 0.08;
+export const CRATER_RADIUS_RAD = 0.16;     // doubled with the visitors (2026-12-11)
 export const CRATER_DEPTH_M = 3000;     // true metres; the shader's uRelief exaggerates like the DEM
 export const CRATER_RIM_M = 900;
 export const EJECTA_DECAY = 0.3;        // rim → blanket e-fold, in crater radii
-export const RAY_REACH = 5;             // rays end here, in crater radii
+export const RAY_REACH = 3;             // rays end here, in crater radii (5 before the bowl doubled)
 export const RAY_COUNT_MIN = 7;
 export const RAY_COUNT_MAX = 12;
 export const RAY_WIDTH = 0.25;          // ray half-width across, in crater radii (roughly constant along it)
