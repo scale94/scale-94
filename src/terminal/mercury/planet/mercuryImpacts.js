@@ -13,7 +13,7 @@ import { surfaceTempK, hgPhase } from './mercuryThermal';
 import { LIQUID_TAU } from './mercuryWaves';
 
 export const IMPACT_TILT_DEG = 40;
-export const CRATER_RADIUS_RAD = 0.16;     // doubled with the visitors (2026-12-11)
+export const CRATER_RADIUS_RAD = 0.12;     // 1.5x with the other visitor marks (2026-12-11)
 export const CRATER_DEPTH_M = 3000;     // true metres; the shader's uRelief exaggerates like the DEM
 export const CRATER_RIM_M = 900;
 export const EJECTA_DECAY = 0.3;        // rim → blanket e-fold, in crater radii

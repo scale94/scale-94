@@ -65,7 +65,7 @@ describe('visitorShader — the visitors as analytic bodies', () => {
   });
   it('silhouette AA: hitEll takes a tolerance so coverage spans the full pixel', () => {
     expect(fs).toMatch(/float hitEll\([^)]*float tol, out vec3 n, out float miss\)/);
-    expect(fs.match(/hitEll\(ro, rd, c, r, [^;]*0\.5 \* px, nrm, miss\)/g)).toHaveLength(2);
+    expect(fs.match(/hitEll\(ro, rd, c, r(?: \* lump)?, [^;]*0\.5 \* px, nrm, miss\)/g)).toHaveLength(2);
   });
   it('a body covers the glow behind it by coverage, not all-or-nothing', () => {
     expect(fs).toContain('outA = alpha + gA * (1.0 - alpha);');

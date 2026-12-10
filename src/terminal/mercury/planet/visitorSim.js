@@ -18,7 +18,8 @@ import { LIQUID_TAU } from './mercuryWaves';
 import { HG_MELT_K, HG_BOIL_K } from './mercuryThermal';
 
 export const VISITOR_SLOTS = 8;
-export const VISITOR_SCALE = 2;
+export const VISITOR_SCALE = 2;            // bodies, steam, and what hugs the clod (meniscus, collar)
+export const MARK_SCALE = 1.5;             // what they leave on the surface: 2x read as stickers (author, 2026-12-11)
 export const MAX_PER_ELEMENT = 4;
 export const T_FLIGHT = Object.freeze({ fluid: 0.75, thermal: 0.6, earth: 0.85, air: 0.65 });
 export const FLIGHT_BOW = 0.35;            // mid-flight bow toward the camera, × R_SCENE: the fall never grazes the limb
@@ -48,7 +49,7 @@ export const STAMP_FOR = Object.freeze({ frost: 'frost', pool: 'glaze', sink: 'p
 export const STAMP_CRUST = Object.freeze({ frost: false, pool: false, sink: true, quench: true, crustpool: true });
 
 // Bodies, scene units (R_SCENE = 0.75).
-// Radii, marks and their depths are the 2026-10 values times VISITOR_SCALE (author ruling 2026-12-11).
+// Radii and depths are the 2026-10 values times VISITOR_SCALE or MARK_SCALE (author rulings 2026-12-11).
 export const DROP_R = 0.028 * VISITOR_SCALE;
 export const DROP_STRETCH_K = 0.08;        // a falling drop stretches this much per unit/s…
 export const DROP_STRETCH_MAX = 0.6;       // …to an aspect of 1.6 at most
@@ -82,13 +83,13 @@ export const EXO_PUFF_S = 1.5;             // …decaying over this
 
 // The matrix (spec docs/superpowers/specs/2026-10-04-mercury-visitors-matrix-design.md).
 export const SOFT_TAU_MIN = 0.1;           // below this the crust is hard: a rock craters instead of sinking
-export const FROST_R = 0.05 * VISITOR_SCALE;               // rad: the frost patch at the end of its creep
+export const FROST_R = 0.05 * MARK_SCALE;               // rad: the frost patch at the end of its creep
 export const FROST_CREEP_S = 1.5;
-export const POOL_R = 0.035 * VISITOR_SCALE;               // rad: the melt pool at full size
+export const POOL_R = 0.035 * MARK_SCALE;               // rad: the melt pool at full size
 export const POOL_GROW_S = 3;              // it grows while the ember burns (EMBER_BODY_S)…
 export const POOL_FREEZE_S = 1;            // …then refreezes into glaze
 export const SINK_S = 5;                   // a rock sinks into soft crust over this
-export const PIT_R = 0.03 * VISITOR_SCALE;                 // rad
+export const PIT_R = 0.03 * MARK_SCALE;                 // rad
 export const PIT_DEPTH_M = 600;            // true metres (the shader's uRelief exaggerates, like the craters)
 export const COLLAR_H = 0.002 * VISITOR_SCALE;             // fraction of R: the crust pushed up round the sinking rock
 export const PLUME_LEN = 0.12 * VISITOR_SCALE;             // scene units: the vapour streamer torn downwind
@@ -96,7 +97,7 @@ export const PLUME_LIFT = 0.35;            // how much it rises off the surface 
 export const PLUME_W = 0.015 * VISITOR_SCALE;
 export const PLUME_GROW_S = 0.4;
 // Amendment A (spec §9): water and fire on crust.
-export const QUENCH_R = 0.05 * VISITOR_SCALE;              // rad: the quench rind at the end of its spread
+export const QUENCH_R = 0.05 * MARK_SCALE;              // rad: the quench rind at the end of its spread
 export const QUENCH_SPREAD_S = 0.6;        // the drop flashes off the hot rock fast
 export const QUENCH_STEAM_LEN = 0.10 * VISITOR_SCALE;      // scene units: how far the steam puff rises over its life (plan Q-1, A10)
 export const QUENCH_STEAM_W = 0.055 * VISITOR_SCALE;       // scene units: the quench puff's final radius (it is born at 0.6× and grows to 1×)
@@ -114,22 +115,22 @@ export const quenchSteamRadius = (a) => QUENCH_STEAM_W * (0.6 + 0.4 * quenchStea
 // Surface slots (visitorFrame → the planet shader): what an element leaves IN the liquid.
 export const VISIT_SURF_MAX = 4;
 export const SURF_FILM = 1, SURF_HOT = 2, SURF_MENISCUS = 3, SURF_JET = 4, SURF_FROST = 5, SURF_POOL = 6, SURF_COLLAR = 7, SURF_QUENCH = 8;
-export const FILM_R0 = 0.02 * VISITOR_SCALE;               // rad
-export const FILM_GROW = 0.05 * VISITOR_SCALE;             // rad/√s: a spreading film's radius grows as √t
+export const FILM_R0 = 0.02 * MARK_SCALE;               // rad
+export const FILM_GROW = 0.05 * MARK_SCALE;             // rad/√s: a spreading film's radius grows as √t
 export const FILM_H0_NM = 1000;            // thickness at touchdown…
 export const FILM_H1_NM = 80;              // …and at the end of its life
 export const FILM_N = 1.33;
 export const FILM_A = 0.35;                // interference contrast over the mirror
 export const FILM_TEAR_NM = 200;           // thinner than this, the film tears into lenses
 export const FILM_NOISE_FREQ = 60;
-export const CLEAR_R_MAX = 0.09 * VISITOR_SCALE;           // rad
+export const CLEAR_R_MAX = 0.09 * MARK_SCALE;           // rad
 export const CLEAR_TAU_S = 1.2;
-export const CLEAR_DEPTH = 0.004 * VISITOR_SCALE;          // fraction of R
+export const CLEAR_DEPTH = 0.004 * MARK_SCALE;          // fraction of R
 export const CLEAR_DECAY_S = 2.5;
 export const HOT_GAIN = 0.8;
 export const MENISCUS_RING_DEPTH = 0.003 * VISITOR_SCALE;
-export const JET_R = 0.06 * VISITOR_SCALE;
-export const JET_DEPTH = 0.006 * VISITOR_SCALE;
+export const JET_R = 0.06 * MARK_SCALE;
+export const JET_DEPTH = 0.006 * MARK_SCALE;
 export const CATSPAW_K = 140;
 export const CATSPAW_AMP = 0.05;
 export const CATSPAW_SPEED = 9;
@@ -146,7 +147,7 @@ export const EVAPORITE_GAIN = 2.2;    // …by this, tinted by EVAPORITE_ALBEDO 
 export const QUENCH_DARK = 0.45;                      // the quenched glass skin darkens the rock under it…
 export const QUENCH_ROUGH = 0.15;                     // …and is far smoother than it
 export const GLASS_F0 = 0.04;                         // glass's normal-incidence reflectance (n ≈ 1.5)
-export const POOL_RIM_H = 0.0025 * VISITOR_SCALE;               // fraction of R: the pool's meniscus lip against its frozen shore
+export const POOL_RIM_H = 0.0025 * MARK_SCALE;               // fraction of R: the pool's meniscus lip against its frozen shore
 
 // Light (visitorGlsl mirrors these exactly).
 export const PLANCK_C2_NM_K = 1.4388e7;

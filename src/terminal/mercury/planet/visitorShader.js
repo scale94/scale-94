@@ -209,8 +209,16 @@ void main() {
       }
     } else if (kind == VIS_EMBER) {
       vec3 g = visGlow(K.z) * EMBER_GAIN;
-      float t = hitEll(ro, rd, c, r, vec3(0.0, 1.0, 0.0), 0.0, 0.5 * px, nrm, miss);
-      if (t > 0.0 && t < bestT) { bestT = t; col = g; alpha = fade * clamp(0.5 - miss / px, 0.0, 1.0); }
+      // a live coal, not a flat dot: a lumpy outline, dark skin split by hot veins that slowly shift
+      vec3 off = (rd - normalize(c - ro)) * (length(c - ro) / r);
+      float lump = 0.75 + 0.5 * vn3(off * 2.2 + uTime * 0.7);
+      float t = hitEll(ro, rd, c, r * lump, vec3(0.0, 1.0, 0.0), 0.0, 0.5 * px, nrm, miss);
+      if (t > 0.0 && t < bestT) {
+        float vein = smoothstep(0.42, 0.68, vn3(nrm * 2.8 + uTime * 0.5));
+        float facing = 0.4 + 0.6 * clamp(dot(nrm, -rd), 0.0, 1.0);
+        float heat = vein * (0.3 + 1.1 * vn3(nrm * 6.5 + 4.2));
+        bestT = t; col = g * (0.04 + 0.34 * heat) * facing + g.r * vec3(0.0, 0.1, 0.01) * heat * heat * heat; alpha = fade * clamp(0.5 - miss / px, 0.0, 1.0);
+      }
       float u, tr;
       float d = raySeg(ro, rd, c, c + X.xyz * X.w, u, tr);
       float a = clamp(0.8 * fade * gauss(d / (EMBER_HALO * r)) * (1.0 - u), 0.0, 1.0);

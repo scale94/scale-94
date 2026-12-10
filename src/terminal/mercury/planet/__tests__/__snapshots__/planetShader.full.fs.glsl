@@ -740,11 +740,11 @@ const float HOT_GAIN = 0.800000000;
 const float CATSPAW_K = 140.000000;
 const float CATSPAW_AMP = 0.0500000000;
 const float CATSPAW_SPEED = 9.00000000;
-const float JET_DEPTH = 0.0120000000;
+const float JET_DEPTH = 0.00900000000;
 const vec3 FROST_ALBEDO = vec3(0.800000000, 0.840000000, 0.900000000);
 const float FROST_ENV = 0.500000000;
 const float GLAZE_ROUGH = 0.100000000;
-const float POOL_RIM_H = 0.00500000000;
+const float POOL_RIM_H = 0.00375000000;
 const vec3 EVAPORITE_ALBEDO = vec3(0.860000000, 0.840000000, 0.780000000);
 const float EVAPORITE_A = 0.450000000;
 const float EVAPORITE_EDGE = 0.0500000000;
@@ -837,7 +837,14 @@ vec3 visitTint(vec3 x, float NoV, out vec3 emit) {
       vec3 delta = 4.0 * PI * FILM_N * hNm * cosT / vec3(650.0, 532.0, 450.0);
       tint *= mix(vec3(1.0), 1.0 - FILM_A * cos(delta), cov);
     } else if (D.w == 2.00000000 || D.w == 6.00000000) {
-      emit += A.w * HOT_GAIN * visGlow(A.z) * exp(-th * th / (0.36 * max(A.x * A.x, 4e-4)));
+      // a melt pool glows unevenly: a ragged outline, hot veins between darker skin (the liquid spot on Hg stays round)
+      float thg = th, vein = 1.0;
+      if (D.w == 6.00000000) {
+        vec3 q = (x - D.xyz) * 70.0;
+        thg = th * (0.6 + 0.8 * vnoise3(q));
+        vein = 0.15 + 1.1 * smoothstep(0.3, 0.7, vnoise3(q * 2.3 + 5.1));
+      }
+      emit += A.w * HOT_GAIN * visGlow(A.z) * vein * exp(-thg * thg / (0.36 * max(A.x * A.x, 4e-4)));
     }
   }
   return tint;
@@ -865,7 +872,7 @@ float visitPool(vec3 x) {
     vec4 A = uVisitA[i];
     if (A.w <= 0.0 || D.w != 6.00000000) continue;
     float th = acos(clamp(dot(x, D.xyz), -1.0, 1.0));
-    liq = max(liq, A.w * (1.0 - A.y) * (1.0 - smoothstep(0.85 * A.x, A.x, th)));
+    liq = max(liq, A.w * (1.0 - A.y) * (1.0 - smoothstep(0.7 * A.x, A.x, th * (0.75 + 0.5 * vnoise3((x - D.xyz) * 70.0)))));
   }
   return liq;
 }
@@ -932,7 +939,7 @@ float visitPoolSolid(vec3 x) {
     vec4 A = uVisitA[i];
     if (A.w <= 0.0 || D.w != 6.00000000) continue;
     float th = acos(clamp(dot(x, D.xyz), -1.0, 1.0));
-    s = max(s, A.w * (1.0 - smoothstep(0.85 * A.x, A.x, th)));
+    s = max(s, A.w * (1.0 - smoothstep(0.7 * A.x, A.x, th * (0.75 + 0.5 * vnoise3((x - D.xyz) * 70.0)))));
   }
   return s;
 }

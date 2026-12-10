@@ -600,7 +600,14 @@ vec3 visitTint(vec3 x, float NoV, out vec3 emit) {
       vec3 delta = 4.0 * PI * FILM_N * hNm * cosT / vec3(650.0, 532.0, 450.0);
       tint *= mix(vec3(1.0), 1.0 - FILM_A * cos(delta), cov);
     } else if (D.w == ${glf(SURF_HOT)} || D.w == ${glf(SURF_POOL)}) {
-      emit += A.w * HOT_GAIN * visGlow(A.z) * exp(-th * th / (0.36 * max(A.x * A.x, 4e-4)));
+      // a melt pool glows unevenly: a ragged outline, hot veins between darker skin (the liquid spot on Hg stays round)
+      float thg = th, vein = 1.0;
+      if (D.w == ${glf(SURF_POOL)}) {
+        vec3 q = (x - D.xyz) * 70.0;
+        thg = th * (0.6 + 0.8 * vnoise3(q));
+        vein = 0.15 + 1.1 * smoothstep(0.3, 0.7, vnoise3(q * 2.3 + 5.1));
+      }
+      emit += A.w * HOT_GAIN * visGlow(A.z) * vein * exp(-thg * thg / (0.36 * max(A.x * A.x, 4e-4)));
     }
   }
   return tint;
@@ -628,7 +635,7 @@ float visitPool(vec3 x) {
     vec4 A = uVisitA[i];
     if (A.w <= 0.0 || D.w != ${glf(SURF_POOL)}) continue;
     float th = acos(clamp(dot(x, D.xyz), -1.0, 1.0));
-    liq = max(liq, A.w * (1.0 - A.y) * (1.0 - smoothstep(0.85 * A.x, A.x, th)));
+    liq = max(liq, A.w * (1.0 - A.y) * (1.0 - smoothstep(0.7 * A.x, A.x, th * (0.75 + 0.5 * vnoise3((x - D.xyz) * 70.0)))));
   }
   return liq;
 }
@@ -695,7 +702,7 @@ float visitPoolSolid(vec3 x) {
     vec4 A = uVisitA[i];
     if (A.w <= 0.0 || D.w != ${glf(SURF_POOL)}) continue;
     float th = acos(clamp(dot(x, D.xyz), -1.0, 1.0));
-    s = max(s, A.w * (1.0 - smoothstep(0.85 * A.x, A.x, th)));
+    s = max(s, A.w * (1.0 - smoothstep(0.7 * A.x, A.x, th * (0.75 + 0.5 * vnoise3((x - D.xyz) * 70.0)))));
   }
   return s;
 }
