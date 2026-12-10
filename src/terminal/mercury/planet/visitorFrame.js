@@ -4,13 +4,13 @@
 import { qRotate } from './breakupFamily';
 import {
   VISITOR_SLOTS, VISIT_SURF_MAX, SURF_FILM, SURF_HOT, SURF_MENISCUS, SURF_JET, SURF_FROST, SURF_POOL, SURF_COLLAR, DROP_R,
-  DROP_STRETCH_K, DROP_STRETCH_MAX, BEAD_OBLATE, EMBER_R, EMBER_BODY_S, EMBER_TAIL_S, EMBER_HALO, ROCK_R, ROCK_BOUND,
+  DROP_STRETCH_K, DROP_STRETCH_MAX, BEAD_OBLATE, EMBER_R, EMBER_BODY_S, EMBER_TAIL_S, EMBER_HALO, ROCK_R,
   GUST_TRAIL_S, GUST_W, MENISCUS_RING_DEPTH, JET_R, JET_DEPTH, COLLAR_H, PLUME_LEN, PLUME_LIFT, PLUME_W, PLUME_GROW_S,
   SURF_QUENCH, quenchSteamFade, quenchSteamRise, quenchSteamRadius, quenchRadius,
   filmRadius, filmThicknessNm, clearRadius, clearDepth, hotTempK, jetEnvelope, frostRadius, poolRadius, poolFreeze,
 } from './visitorSim';
 
-export const VIS_DROP = 1, VIS_BEAD = 2, VIS_EMBER = 3, VIS_ROCK = 4, VIS_GUST = 5, VIS_PLUME = 6;
+export const VIS_DROP = 1, VIS_BEAD = 2, VIS_EMBER = 3, VIS_GUST = 5, VIS_PLUME = 6;
 export const PLUME_STEAM = 1;              // uVisK.w on a plume: water steam (the bead's look), not Hg vapour (plan Q-1)
 export const VIS_PAD_PX = 4;
 export const BEAD_BOUND = 3.5;             // × r: the steam above it
@@ -81,9 +81,7 @@ function packFlight(f, view, v) {
     _a[0] = -_a[0]; _a[1] = -_a[1]; _a[2] = -_a[2];
     const len = speed * EMBER_TAIL_S;
     pushBody(f, view, VIS_EMBER, v.pos, EMBER_R, _a, len, v.fade, v.tempK, _c, trailBound(v.pos, _a, len, 2 * EMBER_HALO * EMBER_R));
-  } else if (v.phase === 'earth') {
-    pushBody(f, view, VIS_ROCK, v.pos, ROCK_R, rockAxis(v.seed, _g), v.spin, v.fade, seedFrac(v.seed), v.pos, 1.2 * ROCK_BOUND * ROCK_R);
-  } else {
+  } else if (v.phase === 'air') { // earth's clod is a mesh (useClodField)
     _a[0] = -_a[0]; _a[1] = -_a[1]; _a[2] = -_a[2];
     const len = speed * GUST_TRAIL_S;
     pushBody(f, view, VIS_GUST, v.pos, GUST_W, _a, len, v.fade, seedFrac(v.seed), _c, trailBound(v.pos, _a, len, 4 * GUST_W + ROCK_R));
@@ -96,8 +94,6 @@ function packSettled(f, view, v, a, ctx) {
   } else if ((v.kind === 'ember' || v.kind === 'pool' || v.kind === 'crustpool') && a < EMBER_BODY_S) {
     const body = 1 - Math.min(1, Math.max(0, (a - (EMBER_BODY_S - 0.5)) / 0.5));
     pushBody(f, view, VIS_EMBER, v.pos, EMBER_R, v.dirWorld, 0, v.fade * body, v.tempK, v.pos, 2 * EMBER_HALO * EMBER_R);
-  } else if (v.kind === 'rock' || v.kind === 'sink') {
-    pushBody(f, view, VIS_ROCK, v.pos, ROCK_R, rockAxis(v.seed, _g), v.spin, v.fade, seedFrac(v.seed), v.pos, 1.2 * ROCK_BOUND * ROCK_R);
   } else if (v.kind === 'strip') {
     // Hg vapour torn off the boiling surface: a streamer along the gust, lifting as it goes
     qRotate(ctx.q, v.tan, _a);

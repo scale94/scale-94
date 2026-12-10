@@ -52,6 +52,7 @@ import {
 } from './planet/visitorSim';
 import { createVisitorFrame, packVisitors } from './planet/visitorFrame';
 import useVisitorField from './useVisitorField';
+import useClodField from './useClodField';
 import useHgBeads from './useHgBeads';
 import {
   spawnFling, spawnSplash, stepBeads, pearlStrike, trickleRings, HIT_STRIDE, HIT_FLUNG,
@@ -488,6 +489,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     clock: 0, exoPuff: 0, rigDetach: false, shaderT: 0, // rigDetach: the dev rig spun the body last frame; shaderT: frozen under calm
   }), []);
   const visField = useVisitorField({ planetMaterial: material });
+  const clodField = useClodField({ planetMaterial: material });
   useEffect(() => { if (import.meta.env.DEV) window.__mercuryVisitors = vis; }, [vis]);
 
   // Hg beads: the trickle, flings and splash bursts, carried by the active element. beadCtx is written in place per frame.
@@ -738,6 +740,8 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     u.uCoreR.value = R_SCENE * drop.coreScale;
     exo.coreR = R_SCENE * drop.coreScale;
     field.upload(drop.frame, t);
+    // the earth visitor's clod, crumbs and dust (this frame's impacts and core size)
+    clodField.update(vis.buf, vis.out, vc, calm, TIERS[tier].beadRate, bufferH);
     // Visitors' bodies and surface slots (after stepDrop: the core size is this frame's).
     if (vis.buf.live > 0) {
       vis.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -828,6 +832,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
       <mesh geometry={geometry} material={material} frustumCulled={false} />
       <mesh ref={field.meshRef} geometry={field.geometry} material={field.material} renderOrder={field.renderOrder} frustumCulled={false} visible={false} />
       <mesh ref={visField.meshRef} geometry={visField.geometry} material={visField.material} renderOrder={visField.renderOrder} frustumCulled={false} visible={false} />
+      {clodField.objects.map((object) => <primitive key={object.uuid} object={object} />)}
       <MercuryExosphere exo={exo} tier={tier} isMobile={isMobile} />
       <points geometry={beads.geometry} material={beads.material} renderOrder={beads.renderOrder} frustumCulled={false} />
     </>

@@ -3,13 +3,13 @@ import * as THREE from 'three';
 import { glf, v3 } from '../../../gl/glf';
 import {
   buildVisitorShader, VISITOR_UNIFORMS, VISITOR_MATERIAL, VISITOR_RENDER_ORDER, WATER_N, WATER_F0, WATER_TINT,
-  ROCK_PLANES, ROCK_AA, GAP_DARK, STEAM_A, QUENCH_STEAM_A, QUENCH_STEAM_COL, GUST_A, PLUME_A, PLUME_COL,
+  GAP_DARK, STEAM_A, QUENCH_STEAM_A, QUENCH_STEAM_COL, GUST_A, PLUME_A, PLUME_COL,
 } from '../visitorShader';
 import { DROPLET_RENDER_ORDER, DROPLET_VS } from '../dropletShader';
 import { HG_MIRROR_DECLS_GLSL } from '../hgMirrorGlsl';
 import { VISIT_LIGHT_GLSL } from '../visitorGlsl';
-import { VISITOR_SLOTS, EMBER_GAIN, EMBER_HALO, ROCK_BOUND } from '../visitorSim';
-import { VIS_DROP, VIS_BEAD, VIS_EMBER, VIS_ROCK, VIS_GUST, VIS_PLUME, PLUME_STEAM } from '../visitorFrame';
+import { VISITOR_SLOTS, EMBER_GAIN, EMBER_HALO } from '../visitorSim';
+import { VIS_DROP, VIS_BEAD, VIS_EMBER, VIS_GUST, VIS_PLUME, PLUME_STEAM } from '../visitorFrame';
 
 const declared = (src) => [...src.matchAll(/^uniform\s+\w+\s+(\w+)(?:\[\d+\])?;/gm)].map((m) => m[1]);
 const { vs, fs } = buildVisitorShader();
@@ -45,10 +45,10 @@ describe('visitorShader — the visitors as analytic bodies', () => {
     expect(fs).toMatch(/uCoreR \* uCoreR/);
   });
   it('interpolates its constants', () => {
-    for (const [name, value] of Object.entries({ EMBER_GAIN, EMBER_HALO, ROCK_BOUND, GAP_DARK, STEAM_A, GUST_A })) {
+    for (const [name, value] of Object.entries({ EMBER_GAIN, EMBER_HALO, GAP_DARK, STEAM_A, GUST_A })) {
       expect(fs).toContain(`const float ${name} = ${glf(value)};`);
     }
-    for (const [name, value] of Object.entries({ ROCK_PLANES, ROCK_AA, VIS_DROP, VIS_BEAD, VIS_EMBER, VIS_ROCK, VIS_GUST })) {
+    for (const [name, value] of Object.entries({ VIS_DROP, VIS_BEAD, VIS_EMBER, VIS_GUST })) {
       expect(fs).toContain(`const int ${name} = ${value};`);
     }
   });

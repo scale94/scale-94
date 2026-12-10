@@ -3,7 +3,7 @@
 //   drop / Leidenfrost bead: a water ellipsoid; its bent ray meets the planet and is shaded with the planet's
 //     own mirror, so the lens shows the real mercury under it, without a scene copy;
 //   ember: a blackbody core and a comet tail;
-//   rock: cut planes ∩ a sphere, 4 rays per pixel on the rock only;
+//   (earth's soil clod is not here: it is a mesh, useClodField);
 //   gust: a faint chromatic shimmer plus dust motes (true background refraction would need a scene copy).
 //   plume (matrix): Hg vapour stripped off boiling mercury by a gust, a pale streamer widening downwind.
 // Plan D-1: unlike the droplets this pass BLENDS (the tail, steam and shimmer are translucent): depth test on, depth
@@ -14,8 +14,8 @@ import { glf, v3 } from '../../gl/glf';
 import { HG_MIRROR_DECLS_GLSL, HG_FRESNEL_GLSL, HG_ENV_GLSL, HG_MIRROR_UNIFORMS } from './hgMirrorGlsl';
 import { DROPLET_VS, DROPLET_RENDER_ORDER } from './dropletShader';
 import { VISIT_LIGHT_GLSL } from './visitorGlsl';
-import { VISITOR_SLOTS, EMBER_GAIN, EMBER_HALO, ROCK_BOUND } from './visitorSim';
-import { VIS_DROP, VIS_BEAD, VIS_EMBER, VIS_ROCK, VIS_GUST, VIS_PLUME, PLUME_STEAM } from './visitorFrame';
+import { VISITOR_SLOTS, EMBER_GAIN, EMBER_HALO } from './visitorSim';
+import { VIS_DROP, VIS_BEAD, VIS_EMBER, VIS_GUST, VIS_PLUME, PLUME_STEAM } from './visitorFrame';
 
 export const VISITOR_RENDER_ORDER = DROPLET_RENDER_ORDER + 1;
 export const VISITOR_MATERIAL = Object.freeze({ transparent: true, blending: THREE.NormalBlending, depthTest: true, depthWrite: false });
@@ -27,11 +27,6 @@ export const WATER_TINT = [0.96, 0.985, 1.0];
 export const GAP_DARK = 0.25;              // the vapour gap under a Leidenfrost bead, at its darkest
 export const STEAM_A = 0.18;
 export const STEAM_COL = [0.35, 0.37, 0.4];
-export const ROCK_PLANES = 7;
-export const ROCK_AA = 4;
-export const ROCK_ALBEDO = [0.11, 0.105, 0.1];
-export const ROCK_AMBIENT = 0.02;
-export const ROCK_RIM = 0.15;
 export const GUST_A = 0.22;
 export const GUST_COL = [0.75, 0.88, 1.0];
 export const MOTES = 4;
@@ -73,12 +68,9 @@ const int NV = ${N};
 const int VIS_DROP = ${VIS_DROP};
 const int VIS_BEAD = ${VIS_BEAD};
 const int VIS_EMBER = ${VIS_EMBER};
-const int VIS_ROCK = ${VIS_ROCK};
 const int VIS_GUST = ${VIS_GUST};
 const int VIS_PLUME = ${VIS_PLUME};
 const int PLUME_STEAM = ${PLUME_STEAM};
-const int ROCK_PLANES = ${ROCK_PLANES};
-const int ROCK_AA = ${ROCK_AA};
 const int MOTES = ${MOTES};
 const float WATER_N = ${glf(WATER_N)};
 const float WATER_F0 = ${glf(WATER_F0)};
@@ -89,10 +81,6 @@ const float STEAM_A = ${glf(STEAM_A)};
 const vec3 STEAM_COL = ${v3(STEAM_COL)};
 const float EMBER_GAIN = ${glf(EMBER_GAIN)};
 const float EMBER_HALO = ${glf(EMBER_HALO)};
-const float ROCK_BOUND = ${glf(ROCK_BOUND)};
-const vec3 ROCK_ALBEDO = ${v3(ROCK_ALBEDO)};
-const float ROCK_AMBIENT = ${glf(ROCK_AMBIENT)};
-const float ROCK_RIM = ${glf(ROCK_RIM)};
 const float GUST_A = ${glf(GUST_A)};
 const vec3 GUST_COL = ${v3(GUST_COL)};
 const vec3 MOTE_COL = ${v3(MOTE_COL)};
@@ -156,34 +144,6 @@ float raySeg(vec3 ro, vec3 rd, vec3 a, vec3 b, out float u, out float tr) {
   return length(oa + rd * tr - ba * u);
 }
 
-// A rock: ROCK_PLANES seeded cut planes ∩ a sphere of ROCK_BOUND·r (always bounded), tumbled by ang about ax.
-float hitRock(vec3 ro, vec3 rd, vec3 c, float r, vec3 ax, float ang, float seed, out vec3 n) {
-  vec3 o = rotAxis(ro - c, ax, -ang);
-  vec3 d = rotAxis(rd, ax, -ang);
-  float rb = ROCK_BOUND * r;
-  float b = dot(o, d);
-  float h = b * b - (dot(o, o) - rb * rb);
-  n = vec3(0.0, 0.0, 1.0);
-  if (h < 0.0) return -1.0;
-  float sq = sqrt(h);
-  float tN = -b - sq;
-  float tF = -b + sq;
-  vec3 nN = (o + d * tN) / rb;
-  for (int k = 0; k < ROCK_PLANES; k++) {
-    float fk = float(k);
-    vec3 pn = normalize(vec3(hash11(seed + fk * 3.1), hash11(seed + fk * 7.7 + 1.3), hash11(seed + fk * 5.3 + 2.9)) - 0.5);
-    float pd = r * (0.72 + 0.2 * hash11(seed + fk * 11.3 + 4.1));
-    float dn = dot(d, pn);
-    float on = dot(o, pn) - pd;
-    if (abs(dn) < 1e-8) { if (on > 0.0) return -1.0; continue; }
-    float tk = -on / dn;
-    if (dn < 0.0) { if (tk > tN) { tN = tk; nN = pn; } } else { tF = min(tF, tk); }
-  }
-  if (tN > tF || tF < 0.0) return -1.0;
-  n = rotAxis(nN, ax, ang);
-  return tN;
-}
-
 vec3 shadeWater(vec3 p, vec3 n, vec3 rd) {
   float NoV = clamp(dot(n, -rd), 0.0, 1.0);
   float F = WATER_F0 + (1.0 - WATER_F0) * pow(1.0 - NoV, 5.0);
@@ -203,20 +163,13 @@ vec3 shadeWater(vec3 p, vec3 n, vec3 rd) {
   return F * refl + (1.0 - F) * WATER_TINT * behind;
 }
 
-vec3 shadeRock(vec3 p, vec3 n, vec3 rd) {
-  float sun = max(dot(n, uSunDir), 0.0);
-  float rim = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
-  // Lambert in sunlight; the grazing rim catches the mirror it floats on
-  return ROCK_ALBEDO * (uSunIrr * uExposure * sun + ROCK_AMBIENT) + ROCK_RIM * rim * fresnelHg(0.5) * envRadiance(reflect(rd, n), 0.5, p, n);
-}
-
 void main() {
   vec3 ro = cameraPosition;
   vec3 rd = normalize(vFar - ro);
   int n = int(uVisN + 0.5);
   vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  // the nearest solid body (water, ember core, rock) …
+  // the nearest solid body (water, ember core) …
   float bestT = 1e9;
   vec3 col = vec3(0.0);
   float alpha = 0.0;
@@ -262,23 +215,6 @@ void main() {
       float d = raySeg(ro, rd, c, c + X.xyz * X.w, u, tr);
       float a = clamp(0.8 * fade * gauss(d / (EMBER_HALO * r)) * (1.0 - u), 0.0, 1.0);
       gP += g * a; gA = 1.0 - (1.0 - gA) * (1.0 - a); gT = min(gT, tr);
-    } else if (kind == VIS_ROCK) {
-      float hits = 0.0;
-      float tS = 1e9;
-      vec3 nS = vec3(0.0, 0.0, 1.0);
-      for (int k = 0; k < ROCK_AA; k++) {
-        vec2 o = vec2(float(k & 1), float(k >> 1)) - 0.5;
-        o = vec2(0.75 * o.x + 0.25 * o.y, 0.75 * o.y - 0.25 * o.x); // rotated grid
-        vec3 rk = normalize(rd + (camR * o.x + camU * o.y) * uPxAngle);
-        vec3 nk;
-        float tk = hitRock(ro, rk, c, r, X.xyz, X.w, K.z, nk);
-        if (tk > 0.0) { hits += 1.0; if (tk < tS) { tS = tk; nS = nk; } }
-      }
-      if (hits > 0.0 && tS < bestT) {
-        bestT = tS;
-        col = shadeRock(ro + rd * tS, nS, rd);
-        alpha = fade * hits / float(ROCK_AA);
-      }
     } else if (kind == VIS_GUST) {
       vec3 b = c + X.xyz * X.w;
       float u, tr;

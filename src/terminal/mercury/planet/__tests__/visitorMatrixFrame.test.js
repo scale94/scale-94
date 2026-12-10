@@ -4,7 +4,7 @@ import {
   createVisitors, createVisitorOut, launchVisitor, T_FLIGHT, EMBER_BODY_S, ROCK_R, COLLAR_H, PLUME_LEN, PLUME_W,
   SURF_FROST, SURF_POOL, SURF_COLLAR, SURF_JET, frostRadius, poolRadius, poolFreeze, hotTempK,
 } from '../visitorSim';
-import { createVisitorFrame, packVisitors, seedFrac, VIS_EMBER, VIS_ROCK, VIS_PLUME } from '../visitorFrame';
+import { createVisitorFrame, packVisitors, seedFrac, VIS_EMBER, VIS_PLUME } from '../visitorFrame';
 import { ctxFor, runTo } from './visitorTestKit';
 
 function viewOf() {
@@ -53,10 +53,9 @@ describe('visitorFrame — the matrix slots and bodies', () => {
     expect(f.surfA[1]).toBeGreaterThan(0);
     expect(f.surfA[1]).toBeLessThan(1);
   });
-  it('a sinking rock: the rock body and a crust collar', () => {
+  it('a sinking clod: only its crust collar here (the body is a mesh)', () => {
     const { f, ctx } = packedAt('earth', 400, 0.3, 2);
-    expect(f.n).toBe(1);
-    expect(f.k[0]).toBe(VIS_ROCK);
+    expect(f.n).toBe(0);
     expect(f.surfDir[3]).toBe(SURF_COLLAR);
     expect(f.surfA[0]).toBeCloseTo(ROCK_R / ctx.coreR, 9);
     expect(f.surfA[1]).toBeCloseTo(COLLAR_H, 9);

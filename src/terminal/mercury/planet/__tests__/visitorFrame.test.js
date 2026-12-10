@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { createVisitors, createVisitorOut, launchVisitor, filmRadius, filmThicknessNm, T_FLIGHT, VISIT_SURF_MAX,
   SURF_FILM, SURF_HOT, SURF_MENISCUS, SURF_JET, DROP_STRETCH_MAX, EMBER_BODY_S, ROCK_R } from '../visitorSim';
-import { createVisitorFrame, packVisitors, VIS_DROP, VIS_EMBER, VIS_ROCK, VIS_GUST } from '../visitorFrame';
+import { createVisitorFrame, packVisitors, VIS_DROP, VIS_EMBER, VIS_GUST } from '../visitorFrame';
 import { ctxFor, runTo } from './visitorTestKit';
 
 function viewOf() {
@@ -68,19 +68,19 @@ describe('visitorFrame', () => {
     expect(f.surfA[1]).toBeCloseTo(filmThicknessNm(a), 3);
     expect(f.surfA[3]).toBeCloseTo(v.fade, 6);
   });
-  it('a floating rock: a body and its meniscus; flung off, the body stays and the meniscus goes', () => {
+  it('a floating clod: only its meniscus here (the body is a mesh); flung off, the meniscus goes', () => {
     const buf = createVisitors();
     const ctx = ctxFor('earth', 400);
     launchVisitor(buf, 'earth', ctx);
     runTo(buf, ctx, createVisitorOut(), T_FLIGHT.earth + 1);
     let f = packVisitors(buf, ctx, viewOf(), createVisitorFrame());
-    expect(f.k[0]).toBe(VIS_ROCK);
+    expect(f.n).toBe(0);
     expect(f.surfDir[3]).toBe(SURF_MENISCUS);
     expect(f.surfA[0]).toBeCloseTo(ROCK_R / ctx.coreR, 9);
     ctx.omega = [0, 8, 0]; ctx.detach = true;
     runTo(buf, ctx, createVisitorOut(), ctx.tS + ctx.dt);
     f = packVisitors(buf, ctx, viewOf(), createVisitorFrame());
-    expect(f.n).toBe(1);
+    expect(f.n).toBe(0);
     expect(f.nSurf).toBe(0);
   });
   it('an ember: body until EMBER_BODY_S, its hot spot after', () => {

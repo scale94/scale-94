@@ -229,7 +229,7 @@ export function createVisitorCtx() {
 export function createVisitorOut() {
   return {
     nImpacts: 0,
-    impacts: Array.from({ length: VISITOR_SLOTS }, () => ({ kind: '', impulse: '', phase: '', dirBody: [0, 0, 1], dirWorld: [0, 0, 1], seed: 0, tempK: 0 })),
+    impacts: Array.from({ length: VISITOR_SLOTS }, () => ({ kind: '', impulse: '', phase: '', dirBody: [0, 0, 1], dirWorld: [0, 0, 1], vel: [0, 0, 0], seed: 0, tempK: 0 })),
     // persistent marks for the scar map (frost, glaze, pit), drained by MercuryPlanet every frame
     nStamps: 0,
     stamps: Array.from({ length: VISITOR_SLOTS }, () => ({ crust: false, kind: '', dirBody: [0, 0, 1], radius: 0, seed: 0 })),
@@ -396,7 +396,7 @@ function touchdown(v, ctx, out) {
   if (out.nImpacts < out.impacts.length) {
     const ev = out.impacts[out.nImpacts++];
     ev.kind = kind; ev.impulse = IMPULSE_FOR[kind]; ev.phase = v.phase; ev.seed = v.seed; ev.tempK = tempK;
-    for (let k = 0; k < 3; k++) { ev.dirBody[k] = v.dirBody[k]; ev.dirWorld[k] = v.dirWorld[k]; }
+    for (let k = 0; k < 3; k++) { ev.dirBody[k] = v.dirBody[k]; ev.dirWorld[k] = v.dirWorld[k]; ev.vel[k] = v.vel[k]; }
   }
   v.kind = kind;
   v.tImpact = ctx.tS;
