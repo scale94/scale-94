@@ -6,6 +6,7 @@ import { THREAD_VISIBLE_MIN, threadTargetOpacity, easeThread, threadPhase } from
 import { Html } from '@react-three/drei';
 import { ORBIT_NODES, ORBIT_RADIUS, orbitPrecessionAngle, nodePosition } from './orbitNodes';
 import { useStageLayout } from './useStageCameraDist';
+import { createElementPress } from './elementPress';
 
 // Orbit ring, mercury thread and elemental handles. The planet is MercuryPlanet.
 
@@ -70,6 +71,8 @@ export default function MercurySphere({
 
   // Click burst state for handle animation
   const [pressedPhase, setPressedPhase] = useState(null);
+  const [press] = useState(createElementPress);
+  useEffect(() => press.cancel, [press]);
 
   const litPhase = activePhase; // null in neutral: no node lit
   if (litPhase) lastLitRef.current = litPhase;
@@ -166,6 +169,8 @@ export default function MercurySphere({
                     // corners: a ROUND hit area (hit testing follows the border radius), the circle phoneLayout keeps
                     // FLICK_GAP_PX clear of the sphere; a square's corner would point at it
                     borderRadius: corners ? '50%' : undefined,
+                    userSelect: 'none',
+                    WebkitTouchCallout: 'none',
                     // Press-burst: scale up + spring back
                     transform: isPressed ? 'scale(1.38)' : 'scale(1)',
                     transition: isPressed
@@ -174,12 +179,15 @@ export default function MercurySphere({
                   }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    // One tap per press: a tap on the lit node means neutral, so a second (click) tap would undo it.
+                    // A click lights and throws; holding the lit node returns to neutral (elementPress).
                     setPressedPhase(phase);
-                    onNodeTap(phase);
-                    onElementFired?.(phase, e.clientX, e.clientY);
+                    press.down(phase, isLit, e.clientX, e.clientY, { light: onNodeTap, fire: (...a) => onElementFired?.(...a) });
                     setTimeout(() => setPressedPhase(null), 380);
                   }}
+                  onPointerUp={press.up}
+                  onPointerLeave={press.cancel}
+                  onPointerCancel={press.cancel}
+                  onContextMenu={(e) => e.preventDefault()} // a long press must not open the phone's menu
                   onClick={(e) => { if (e.detail === 0) onNodeTap(phase); }} // detail 0 = assistive-tech/keyboard click; a real pointer click (detail >= 1) already tapped on pointerdown
                   aria-label={isLit ? `${element} — release ${phase}, return to neutral` : `${element} — switch to ${phase} phase`}
                 >
