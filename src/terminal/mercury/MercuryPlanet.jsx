@@ -64,7 +64,7 @@ import { canBakeNebula, bakeNebula } from './nebulaBake';
 import { createElementSky } from './elementSkyBake';
 import { studioMeanCached, studioMeanLiquidCached, SKY_W_MIN } from './planet/aetherSky';
 import { createMercuryEyeFeed, feedMercuryEye } from './mercuryEye';
-import { loadMark, loadFrame, loadMarksOn } from './planet/loadMarks';
+import { loadMark, loadFrame, loadSpan, loadMarksOn } from './planet/loadMarks';
 
 const EPHEMERIS_REFRESH_S = 1;
 const MAX_FRAME_DT_S = 0.1; // a backgrounded tab must not fling the body
@@ -425,7 +425,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   // re-rendered only on frames an element's sky has weight. Shared by reference like the nebula's map.
   const elementSky = useRef(null);
   useEffect(() => {
-    elementSky.current = createElementSky(gl, canBakeNebula(gl));
+    elementSky.current = loadSpan('createElementSky', () => createElementSky(gl, canBakeNebula(gl)));
     return () => { elementSky.current?.dispose(); elementSky.current = null; };
   }, [gl]);
 
@@ -519,7 +519,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     return () => { disposed = true; textures.forEach((t) => t.dispose()); setMaps(null); };
   }, [isMobile]);
   // Layout effects run in the commit that attaches a new material, before r3f's next frame.
-  useLayoutEffect(() => { bindPlanetMaps(material.uniforms, maps); }, [material, maps]);
+  useLayoutEffect(() => { bindPlanetMaps(material.uniforms, maps); if (maps) loadMark('maps-committed'); }, [material, maps]);
 
   // Pop size from the screen: on mount, on resize / DPR change, on a camera re-fit, and for each new material;
   // never per frame.

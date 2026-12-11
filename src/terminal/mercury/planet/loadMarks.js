@@ -23,6 +23,7 @@ export function loadMark(name, detail) {
   if (name === 'first-frame-maps-bound') setTimeout(emitReport, SETTLE_MS);         // let the upload frame and program link land
 }
 
+const longTasks = [];
 const longFrames = [];      // every frame gap over LONG_MS: { at (end of the stall, ms since nav), ms }
 const LONG_MS = 40;
 let frameCount = 0;
@@ -35,6 +36,14 @@ export function loadFrame(deltaS) {
   const ms = deltaS * 1000;
   if (frames.length < FRAME_CAP) frames.push(+ms.toFixed(1));
   if (ms > LONG_MS && longFrames.length < 40) longFrames.push({ at: Math.round(lastFrameAt), ms: Math.round(ms) });
+}
+
+// Runs fn and records how long it blocked the main thread: spans.push({ name, at (start), ms }).
+const spans = [];
+export function loadSpan(name, fn) {
+  if (!ON) return fn();
+  const at = performance.now();
+  try { return fn(); } finally { spans.push({ name, at: Math.round(at), ms: Math.round(performance.now() - at) }); }
 }
 
 export function loadMarksOn() { return ON; }
@@ -52,6 +61,12 @@ function resourceRows() {
 }
 
 if (ON) {
+  // Main-thread tasks over 50 ms (Chrome incl. Android): where the stalls sit, whoever caused them.
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (longTasks.length < 40) longTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration) });
+    }).observe({ type: 'longtask', buffered: true });
+  } catch { /* longtask unsupported: spans and longFrames still report */ }
   performance.setResourceTimingBufferSize?.(2000); // the default 150 fills with dev modules and the map rows vanish
   window.__mercuryLoad = {
     marks,
@@ -69,7 +84,7 @@ if (ON) {
 function buildReport() {
   const t0 = marks.get('planet-mount')?.t ?? 0;
   const rows = [...marks].map(([name, { t, detail }]) => ({ mark: name, atMs: Math.round(t), sincePlanetMountMs: Math.round(t - t0), detail: detail ?? '' }));
-  return { rows, resources: resourceRows(), frames: [...frames], longFrames: [...longFrames], frameCount, lastFrameAt: Math.round(lastFrameAt), nowMs: Math.round(performance.now()), ua: navigator.userAgent };
+  return { rows, resources: resourceRows(), frames: [...frames], longFrames: [...longFrames], longTasks: [...longTasks], spans: [...spans], frameCount, lastFrameAt: Math.round(lastFrameAt), nowMs: Math.round(performance.now()), ua: navigator.userAgent };
 }
 
 // Once per page: a tagged console line (adb logcat / remote DevTools) and an on-screen box to read or copy off the phone.

@@ -15,6 +15,7 @@ import { TIERS, pickTier, perfHudOn } from './planet/planetQuality';
 import { CAMERA_DIST, CAMERA_FOV_DEG } from './planet/planetLook';
 import { gasCounts } from './planet/gasStreak';
 import { precompileHidden } from './planet/precompileHidden';
+import { loadSpan } from './planet/loadMarks';
 import usePhaseTransition from './usePhaseTransition';
 import useCalm from './useCalm';
 import { createAetherClock, configureAetherClock } from './planet/aetherClock';
@@ -50,7 +51,7 @@ function PrecompileGasFlows() {
   useEffect(() => {
     const flows = [];
     scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uOpacity) flows.push(o); });
-    try { precompileHidden(gl, scene, camera, flows)?.catch(() => {}); } catch { /* the old first-tap compile */ }
+    try { loadSpan('precompileGasFlows', () => precompileHidden(gl, scene, camera, flows))?.catch(() => {}); } catch { /* the old first-tap compile */ }
   }, [gl, scene, camera]);
   return null;
 }
