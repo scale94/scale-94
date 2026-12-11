@@ -64,6 +64,7 @@ import { canBakeNebula, bakeNebula } from './nebulaBake';
 import { createElementSky } from './elementSkyBake';
 import { studioMeanCached, studioMeanLiquidCached, SKY_W_MIN } from './planet/aetherSky';
 import { createMercuryEyeFeed, feedMercuryEye } from './mercuryEye';
+import { loadMark, loadFrame, loadMarksOn } from './planet/loadMarks';
 
 const EPHEMERIS_REFRESH_S = 1;
 const MAX_FRAME_DT_S = 0.1; // a backgrounded tab must not fling the body
@@ -85,6 +86,7 @@ export function planetEphemerisUniforms(nowMs) {
 function loadMap(loader, url, srgb) {
   return new Promise((resolve, reject) => {
     loader.load(url, (tex) => {
+      loadMark(`${srgb ? 'albedo' : 'dem'}-onload`, `${tex.image?.naturalWidth}x${tex.image?.naturalHeight}`);
       tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -498,9 +500,11 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
 
   // The maps outlive the material: a live CALM toggle swaps the shader variant (a new
   // material) without reloading them or flashing the flat fallback (planetMaps.js).
+  loadMark('planet-mount', `gl ${gl.capabilities.isWebGL2 ? 'webgl2' : 'webgl1'}; parallelCompile ${!!gl.extensions.has('KHR_parallel_shader_compile')}`);
   const [maps, setMaps] = useState(null);
   useEffect(() => {
     const set = isMobile ? MAPS.mobile : MAPS.desktop;
+    loadMark('maps-fetch-start', isMobile ? 'mobile set' : 'desktop set');
     const loader = new THREE.TextureLoader();
     let disposed = false;
     let textures = [];
@@ -508,6 +512,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
       .then(([albedo, dem]) => {
         textures = [albedo, dem];
         if (disposed) { textures.forEach((t) => t.dispose()); return; }
+        loadMark('maps-setState');
         setMaps({ albedo, dem, demSize: set.demSize });
       })
       .catch((err) => console.error('[mercury] planet maps failed; flat fallback stays', err));
@@ -527,6 +532,21 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   const nextEphemeris = useRef(0);
   useLayoutEffect(() => { nextEphemeris.current = 0; }, [material]);
   // Neutral has no gas flow to count frames, so the planet does.
+  // Instrumentation: when the planet's program has linked (KHR_parallel_shader_compile makes isReady non-blocking).
+  useEffect(() => {
+    if (!loadMarksOn()) return undefined;
+    let stop = false;
+    const t0 = performance.now();
+    const poll = () => {
+      if (stop || performance.now() - t0 > 20000) return;
+      let ready = false;
+      try { const prog = gl.properties.get(material)?.currentProgram; ready = !!prog && prog.isReady(); } catch { ready = false; }
+      if (ready) loadMark('planet-program-ready'); else setTimeout(poll, 5);
+    };
+    poll();
+    return () => { stop = true; };
+  }, [gl, material]);
+  const loadFrameIndex = useRef(0);
   const fpsFrames = useRef(0);
   const fpsTime = useRef(0);
   useFrame(({ clock }, delta) => {
@@ -540,6 +560,10 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
       }
     }
     const u = material.uniforms;
+    loadMark('first-frame');
+    loadFrame(delta);
+    if (u.uHasMaps.value === 1) loadMark('first-frame-maps-bound', `frame #${loadFrameIndex.current}`);
+    loadFrameIndex.current++;
     const t = clock.elapsedTime;
     u.uTime.value = t;
     u.uExposure.value = PLANET_TUNE.exposure;
