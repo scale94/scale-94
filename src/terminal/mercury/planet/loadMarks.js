@@ -40,9 +40,9 @@ export function loadFrame(deltaS) {
 
 // Runs fn and records how long it blocked the main thread: spans.push({ name, at (start), ms }).
 const spans = [];
-export function loadSpan(name, fn) {
+export function loadSpan(name, fn, startedAt) {
   if (!ON) return fn();
-  const at = performance.now();
+  const at = startedAt ?? performance.now();
   try { return fn(); } finally { spans.push({ name, at: Math.round(at), ms: Math.round(performance.now() - at) }); }
 }
 

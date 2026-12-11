@@ -509,15 +509,26 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     let disposed = false;
     let textures = [];
     Promise.all([loadMap(loader, set.albedo, true), loadMap(loader, set.dem, false)])
-      .then(([albedo, dem]) => {
+      .then(async ([albedo, dem]) => {
         textures = [albedo, dem];
         if (disposed) { textures.forEach((t) => t.dispose()); return; }
+        // Diagnostic (?mercuryPerf only): split the bind hitch into main-thread decode vs GPU upload. Pre-decoding
+        // perturbs the real path on purpose: the two spans are the answer, not the total.
+        if (loadMarksOn()) {
+          for (const [name, tex] of [['albedo', albedo], ['dem', dem]]) {
+            const t0 = performance.now();
+            try { await tex.image.decode?.(); } catch { /* decode unsupported or failed: upload span still reports */ }
+            loadSpan(`diag-decode-${name}`, () => {}, t0);
+            loadSpan(`diag-upload-${name}`, () => gl.initTexture(tex));
+          }
+          if (disposed) return;
+        }
         loadMark('maps-setState');
         setMaps({ albedo, dem, demSize: set.demSize });
       })
       .catch((err) => console.error('[mercury] planet maps failed; flat fallback stays', err));
     return () => { disposed = true; textures.forEach((t) => t.dispose()); setMaps(null); };
-  }, [isMobile]);
+  }, [isMobile, gl]);
   // Layout effects run in the commit that attaches a new material, before r3f's next frame.
   useLayoutEffect(() => { bindPlanetMaps(material.uniforms, maps); if (maps) loadMark('maps-committed'); }, [material, maps]);
 
