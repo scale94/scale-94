@@ -9,7 +9,7 @@ const ON = typeof window !== 'undefined'
 const marks = new Map();
 const frames = [];          // first frame deltas (ms), the compile / upload hitches live here
 const FRAME_CAP = 12;
-const SETTLE_MS = 1500;
+const SETTLE_MS = 6000;      // long enough to catch a post-bind stall, not just the bind itself
 const FALLBACK_MS = 20000;
 const TAG = 'MERCURY_PERF_REPORT:';
 let emitted = false;
@@ -23,9 +23,18 @@ export function loadMark(name, detail) {
   if (name === 'first-frame-maps-bound') setTimeout(emitReport, SETTLE_MS);         // let the upload frame and program link land
 }
 
+const longFrames = [];      // every frame gap over LONG_MS: { at (end of the stall, ms since nav), ms }
+const LONG_MS = 40;
+let frameCount = 0;
+let lastFrameAt = 0;
+
 export function loadFrame(deltaS) {
-  if (!ON || frames.length >= FRAME_CAP) return;
-  frames.push(+(deltaS * 1000).toFixed(1));
+  if (!ON) return;
+  frameCount++;
+  lastFrameAt = performance.now();
+  const ms = deltaS * 1000;
+  if (frames.length < FRAME_CAP) frames.push(+ms.toFixed(1));
+  if (ms > LONG_MS && longFrames.length < 40) longFrames.push({ at: Math.round(lastFrameAt), ms: Math.round(ms) });
 }
 
 export function loadMarksOn() { return ON; }
@@ -43,6 +52,7 @@ function resourceRows() {
 }
 
 if (ON) {
+  performance.setResourceTimingBufferSize?.(2000); // the default 150 fills with dev modules and the map rows vanish
   window.__mercuryLoad = {
     marks,
     frames,
@@ -59,7 +69,7 @@ if (ON) {
 function buildReport() {
   const t0 = marks.get('planet-mount')?.t ?? 0;
   const rows = [...marks].map(([name, { t, detail }]) => ({ mark: name, atMs: Math.round(t), sincePlanetMountMs: Math.round(t - t0), detail: detail ?? '' }));
-  return { rows, resources: resourceRows(), frames: [...frames], ua: navigator.userAgent };
+  return { rows, resources: resourceRows(), frames: [...frames], longFrames: [...longFrames], frameCount, lastFrameAt: Math.round(lastFrameAt), nowMs: Math.round(performance.now()), ua: navigator.userAgent };
 }
 
 // Once per page: a tagged console line (adb logcat / remote DevTools) and an on-screen box to read or copy off the phone.
