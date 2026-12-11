@@ -9,12 +9,18 @@ const ON = typeof window !== 'undefined'
 const marks = new Map();
 const frames = [];          // first frame deltas (ms), the compile / upload hitches live here
 const FRAME_CAP = 12;
+const SETTLE_MS = 1500;
+const FALLBACK_MS = 20000;
+const TAG = 'MERCURY_PERF_REPORT:';
+let emitted = false;
 
 export function loadMark(name, detail) {
   if (!ON || marks.has(name)) return;
   const t = performance.now();
   marks.set(name, { t, detail });
   performance.mark(`mercury:${name}`);
+  if (name === 'planet-mount') setTimeout(emitReport, FALLBACK_MS);                 // maps never bound: report what exists
+  if (name === 'first-frame-maps-bound') setTimeout(emitReport, SETTLE_MS);         // let the upload frame and program link land
 }
 
 export function loadFrame(deltaS) {
@@ -41,12 +47,39 @@ if (ON) {
     marks,
     frames,
     report() {
-      const t0 = marks.get('planet-mount')?.t ?? 0;
-      const rows = [...marks].map(([name, { t, detail }]) => ({ mark: name, atMs: Math.round(t), sincePlanetMountMs: Math.round(t - t0), detail: detail ?? '' }));
-      console.table(rows);
-      console.table(resourceRows());
-      console.log('first frame deltas (ms):', frames.join(', '));
-      return { rows, resources: resourceRows(), frames: [...frames] };
+      const r = buildReport();
+      console.table(r.rows);
+      console.table(r.resources);
+      console.log('first frame deltas (ms):', r.frames.join(', '));
+      return r;
     },
   };
+}
+
+function buildReport() {
+  const t0 = marks.get('planet-mount')?.t ?? 0;
+  const rows = [...marks].map(([name, { t, detail }]) => ({ mark: name, atMs: Math.round(t), sincePlanetMountMs: Math.round(t - t0), detail: detail ?? '' }));
+  return { rows, resources: resourceRows(), frames: [...frames], ua: navigator.userAgent };
+}
+
+// Once per page: a tagged console line (adb logcat / remote DevTools) and an on-screen box to read or copy off the phone.
+function emitReport() {
+  if (emitted) return;
+  emitted = true;
+  const json = JSON.stringify(buildReport());
+  console.log(`${TAG} ${json}`);
+  showOverlay(json);
+}
+
+function showOverlay(json) {
+  const pre = document.createElement('pre');
+  pre.textContent = json;
+  pre.setAttribute('data-mercury-perf', '');
+  pre.style.cssText = 'position:fixed;left:4px;bottom:4px;z-index:2147483647;max-width:92vw;max-height:40vh;overflow:auto;'
+    + 'margin:0;padding:6px;font:10px/1.3 monospace;color:#9f9;background:rgba(0,0,0,.85);border:1px solid #373;'
+    + 'white-space:pre-wrap;word-break:break-all;user-select:text;';
+  // Tap: copy to clipboard where allowed. Long-press still selects text. Double-tap dismisses.
+  pre.addEventListener('click', () => { navigator.clipboard?.writeText(json).catch(() => {}); });
+  pre.addEventListener('dblclick', () => pre.remove());
+  document.body.appendChild(pre);
 }
