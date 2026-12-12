@@ -15,8 +15,7 @@ import { TIERS, pickTier, perfHudOn } from './planet/planetQuality';
 import { CAMERA_DIST, CAMERA_FOV_DEG } from './planet/planetLook';
 import { gasCounts } from './planet/gasStreak';
 import { precompileHidden } from './planet/precompileHidden';
-import { loadSpan, loadGpuSync } from './planet/loadMarks';
-import { onPlanetShown } from './planet/planetShown';
+import { loadSpan, loadGpuSync, loadMarksOn } from './planet/loadMarks';
 import { preloadPlanetMaps } from './planet/planetMapLoader';
 import { MAPS } from './planet/mercuryMaps.generated';
 import usePhaseTransition from './usePhaseTransition';
@@ -48,13 +47,7 @@ function StageCameraFit({ isMobile }) {
   return null;
 }
 
-// Builds the four gas programs while their flows are hidden, so the first tap of an element never compiles mid-switch.
-// Not at boot: phone traces (2026-12) put a blocking GPU sync right after this call at ~0.57 s or ~2.24 s (bimodal), and
-// the planet's own program queued behind it, so the planet came up 0.7-2.3 s after mount. The planet's program itself
-// costs ~15 ms. The flows now build one at a time after the planet is on screen (planetShown.js); an element tapped in
-// the first few seconds compiles at the tap, as it did before this warm-up existed.
-const GAS_WARM_DELAY_MS = 1000;
-const GAS_WARM_STEP_MS = 800;
+// Builds the four gas programs at boot while their flows are hidden, so the first tap of an element never compiles mid-switch.
 function PrecompileGasFlows() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -62,19 +55,25 @@ function PrecompileGasFlows() {
   useEffect(() => {
     const flows = [];
     scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uOpacity) flows.push(o); });
-    // What is already visible (the hidden flows and the hidden planet are skipped by three's traverseVisible).
-    try { loadSpan('compileVisible', () => gl.compile(scene, camera)); } catch { /* compiles on its first draw */ }
-    loadGpuSync('sync-after-visible', gl); // ?mercuryPerf bisect
-    const timers = [];
-    const off = onPlanetShown(gl, () => {
-      flows.forEach((flow, i) => {
-        timers.push(setTimeout(() => {
-          try { loadSpan(`precompileGasFlow${i}`, () => precompileHidden(gl, scene, camera, [flow]))?.catch(() => {}); } catch { /* the old first-tap compile */ }
-          loadGpuSync(`sync-after-gasFlow${i}`, gl); // ?mercuryPerf bisect, after the show: jank here is the measurement
-        }, GAS_WARM_DELAY_MS + i * GAS_WARM_STEP_MS));
-      });
-    });
-    return () => { off(); timers.forEach(clearTimeout); };
+    // ?mercuryPerf bisect (phone, 2026-12): the blocking GPU wait before the planet sits in this effect's first compile, and
+    // the four gas flows alone cost ~0-30 ms each — so it is one of the other VISIBLE materials. Build each visible
+    // renderable alone, with a GPU sync after it, to name it; then put everything back.
+    if (loadMarksOn()) {
+      const vis = [];
+      scene.traverseVisible((o) => { if (o.material && (o.isMesh || o.isPoints || o.isLine)) vis.push(o); });
+      try {
+        vis.forEach((o) => { o.visible = false; });
+        vis.forEach((o, i) => {
+          const label = `${i} ${o.type} ${o.material.type} fs${o.material.fragmentShader?.length ?? 0}`;
+          o.visible = true;
+          loadSpan(`compile[${label}]`, () => gl.compile(scene, camera));
+          loadGpuSync(`sync[${label}]`, gl);
+          o.visible = false;
+        });
+      } finally { vis.forEach((o) => { o.visible = true; }); }
+    }
+    try { loadSpan('precompileGasFlows', () => precompileHidden(gl, scene, camera, flows))?.catch(() => {}); } catch { /* the old first-tap compile */ }
+    loadGpuSync('sync-after-gasFlows', gl); // ?mercuryPerf bisect: what the four gas programs cost the GPU process
   }, [gl, scene, camera]);
   return null;
 }
