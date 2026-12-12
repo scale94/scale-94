@@ -64,10 +64,9 @@ import { canBakeNebula, bakeNebula } from './nebulaBake';
 import { createElementSky } from './elementSkyBake';
 import { studioMeanCached, studioMeanLiquidCached, SKY_W_MIN } from './planet/aetherSky';
 import { createMercuryEyeFeed, feedMercuryEye } from './mercuryEye';
-import { loadMark, loadFrame, loadSpan, loadMarksOn } from './planet/loadMarks';
+import { loadMark, loadFrame, loadSpan, loadGpuSync, loadMarksOn } from './planet/loadMarks';
 import { preloadPlanetMaps, planetMapTexture } from './planet/planetMapLoader';
 import { precompileHidden } from './planet/precompileHidden';
-import { releasePrewarm } from './planet/prewarmPlanet';
 
 const EPHEMERIS_REFRESH_S = 1;
 const SHOW_TIMEOUT_MS = 8000; // a slow connection shows the flat sphere rather than a black canvas
@@ -415,6 +414,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   const elementSky = useRef(null);
   useEffect(() => {
     elementSky.current = loadSpan('createElementSky', () => createElementSky(gl, canBakeNebula(gl)));
+    loadGpuSync('sync-after-elementSky', gl);
     return () => { elementSky.current?.dispose(); elementSky.current = null; };
   }, [gl]);
 
@@ -499,7 +499,6 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     shown.current = true;
     if (planetMesh.current) planetMesh.current.visible = true;
     loadMark('planet-shown');
-    releasePrewarm(); // the scratch context has done its job (or never will)
   }, []);
   useEffect(() => {
     const id = setTimeout(showPlanet, SHOW_TIMEOUT_MS);
@@ -511,6 +510,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     const mesh = planetMesh.current;
     if (!mesh || shown.current) return;
     try { loadSpan('planetProgramWarm', () => precompileHidden(gl, scene, camera, [mesh]))?.catch(() => {}); } catch { /* first-draw compile */ }
+    loadGpuSync('sync-after-planetWarm', gl);
   }, [gl, scene, camera, material]);
   loadMark('planet-mount', `gl ${gl.capabilities.isWebGL2 ? 'webgl2' : 'webgl1'}; parallelCompile ${!!gl.extensions.has('KHR_parallel_shader_compile')}`);
   const [maps, setMaps] = useState(null);

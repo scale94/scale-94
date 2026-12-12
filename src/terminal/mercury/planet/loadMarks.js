@@ -46,6 +46,15 @@ export function loadSpan(name, fn, startedAt) {
   try { return fn(); } finally { spans.push({ name, at: Math.round(at), ms: Math.round(performance.now() - at) }); }
 }
 
+// Perf-only blocking GPU sync (a 1-pixel readPixels waits for everything queued before it): the span's length is how long
+// the GPU process still had left. finish() is no sync on Chrome (it returned 0 ms with work queued, 2026-12).
+const syncPx = new Uint8Array(4);
+export function loadGpuSync(name, renderer) {
+  if (!ON) return;
+  const ctx = renderer.getContext();
+  loadSpan(name, () => ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, syncPx));
+}
+
 export function loadMarksOn() { return ON; }
 
 function resourceRows() {
