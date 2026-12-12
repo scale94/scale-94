@@ -4,7 +4,7 @@
 // inertia → recapture, heat, transmutation), per-frame uniform writes.
 // All maths lives in ./planet/* and ./orbitNodes (tested); this file only wires it to GL.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { buildPlanetShader } from './planet/mercuryPlanetShader';
@@ -65,8 +65,11 @@ import { createElementSky } from './elementSkyBake';
 import { studioMeanCached, studioMeanLiquidCached, SKY_W_MIN } from './planet/aetherSky';
 import { createMercuryEyeFeed, feedMercuryEye } from './mercuryEye';
 import { loadMark, loadFrame, loadSpan, loadMarksOn } from './planet/loadMarks';
+import { preloadPlanetMaps, planetMapTexture } from './planet/planetMapLoader';
+import { precompileHidden } from './planet/precompileHidden';
 
 const EPHEMERIS_REFRESH_S = 1;
+const SHOW_TIMEOUT_MS = 8000; // a slow connection shows the flat sphere rather than a black canvas
 const MAX_FRAME_DT_S = 0.1; // a backgrounded tab must not fling the body
 const EMIT_COLORS = ORBIT_NODES.map((n) => new THREE.Color(n.color)); // linear
 
@@ -81,22 +84,6 @@ export function planetEphemerisUniforms(nowMs) {
     tailB: tailBrightness(nowMs),
     vrKmS: eph.rdotKmS,
   };
-}
-
-function loadMap(loader, url, srgb) {
-  return new Promise((resolve, reject) => {
-    loader.load(url, (tex) => {
-      loadMark(`${srgb ? 'albedo' : 'dem'}-onload`, `${tex.image?.naturalWidth}x${tex.image?.naturalHeight}`);
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      tex.anisotropy = 4;
-      tex.needsUpdate = true;
-      resolve(tex);
-    }, undefined, reject);
-  });
 }
 
 // Phase 5: release → a family (laid out at its release length), a provisional pull, and the budget solver (it lands before the first neck snaps).
@@ -308,6 +295,7 @@ function stepDrop(drop, { body, surf, camera, ds, calm, stepS, t, bufferW, buffe
 export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = false, emitters = {}, strikes = null, overlay = false, activePhase = null, aetherClock = null, fades = null, onFps = null }) {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
+  const scene = useThree((s) => s.scene);
   // The drawing buffer's height in device px: the pops are sized from it (mercuryRoil.popZoom).
   const bufferH = useThree((s) => s.size.height * s.viewport.dpr);
   const bufferW = useThree((s) => s.size.width * s.viewport.dpr);
@@ -500,37 +488,54 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
 
   // The maps outlive the material: a live CALM toggle swaps the shader variant (a new
   // material) without reloading them or flashing the flat fallback (planetMaps.js).
+  // The planet stays hidden until its program is linked and its maps are on the GPU, so the flat fallback sphere never
+  // shows: both stalls (the ~320 ms link, the texture upload) land while only the black canvas is up. A slow or failed
+  // map fetch falls back to the flat sphere after SHOW_TIMEOUT_MS rather than leave the canvas empty.
+  const planetMesh = useRef(null);
+  const shown = useRef(false);
+  const showPlanet = useCallback(() => {
+    if (shown.current) return;
+    shown.current = true;
+    if (planetMesh.current) planetMesh.current.visible = true;
+    loadMark('planet-shown');
+  }, []);
+  useEffect(() => {
+    const id = setTimeout(showPlanet, SHOW_TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [showPlanet]);
+  // Link the (hidden) planet program now, while the maps are still in flight. After the first show, a material swap
+  // (calm toggle) compiles on its first drawn frame as before.
+  useEffect(() => {
+    const mesh = planetMesh.current;
+    if (!mesh || shown.current) return;
+    try { loadSpan('planetProgramWarm', () => precompileHidden(gl, scene, camera, [mesh]))?.catch(() => {}); } catch { /* first-draw compile */ }
+  }, [gl, scene, camera, material]);
   loadMark('planet-mount', `gl ${gl.capabilities.isWebGL2 ? 'webgl2' : 'webgl1'}; parallelCompile ${!!gl.extensions.has('KHR_parallel_shader_compile')}`);
   const [maps, setMaps] = useState(null);
   useEffect(() => {
     const set = isMobile ? MAPS.mobile : MAPS.desktop;
-    loadMark('maps-fetch-start', isMobile ? 'mobile set' : 'desktop set');
-    const loader = new THREE.TextureLoader();
     let disposed = false;
     let textures = [];
-    Promise.all([loadMap(loader, set.albedo, true), loadMap(loader, set.dem, false)])
-      .then(async ([albedo, dem]) => {
-        textures = [albedo, dem];
-        if (disposed) { textures.forEach((t) => t.dispose()); return; }
-        // Diagnostic (?mercuryPerf only): split the bind hitch into main-thread decode vs GPU upload. Pre-decoding
-        // perturbs the real path on purpose: the two spans are the answer, not the total.
-        if (loadMarksOn()) {
-          for (const [name, tex] of [['albedo', albedo], ['dem', dem]]) {
-            const t0 = performance.now();
-            try { await tex.image.decode?.(); } catch { /* decode unsupported or failed: upload span still reports */ }
-            loadSpan(`diag-decode-${name}`, () => {}, t0);
-            loadSpan(`diag-upload-${name}`, () => gl.initTexture(tex));
-          }
-          if (disposed) return;
-        }
+    // Already in flight (MercuryCanvas kicks it at module load); decoded off the main thread (planetMapLoader.js).
+    preloadPlanetMaps(set)
+      .then(({ albedo, dem }) => {
+        if (disposed) return;
+        textures = [planetMapTexture(albedo, true), planetMapTexture(dem, false)];
         loadMark('maps-setState');
-        setMaps({ albedo, dem, demSize: set.demSize });
+        setMaps({ albedo: textures[0], dem: textures[1], demSize: set.demSize });
       })
-      .catch((err) => console.error('[mercury] planet maps failed; flat fallback stays', err));
+      .catch((err) => { console.error('[mercury] planet maps failed; flat fallback stays', err); showPlanet(); });
     return () => { disposed = true; textures.forEach((t) => t.dispose()); setMaps(null); };
-  }, [isMobile, gl]);
+  }, [isMobile, showPlanet]);
   // Layout effects run in the commit that attaches a new material, before r3f's next frame.
   useLayoutEffect(() => { bindPlanetMaps(material.uniforms, maps); if (maps) loadMark('maps-committed'); }, [material, maps]);
+  // Upload while still hidden (the bind has just run in the layout effect), then show.
+  useEffect(() => {
+    if (!maps) return;
+    loadSpan('upload-albedo', () => gl.initTexture(maps.albedo));
+    loadSpan('upload-dem', () => gl.initTexture(maps.dem));
+    showPlanet();
+  }, [maps, gl, showPlanet]);
 
   // Pop size from the screen: on mount, on resize / DPR change, on a camera re-fit, and for each new material;
   // never per frame.
@@ -864,7 +869,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
 
   return (
     <>
-      <mesh geometry={geometry} material={material} frustumCulled={false} />
+      <mesh ref={planetMesh} geometry={geometry} material={material} frustumCulled={false} visible={false} />
       <mesh ref={field.meshRef} geometry={field.geometry} material={field.material} renderOrder={field.renderOrder} frustumCulled={false} visible={false} />
       <mesh ref={visField.meshRef} geometry={visField.geometry} material={visField.material} renderOrder={visField.renderOrder} frustumCulled={false} visible={false} />
       {clodField.objects.map((object) => <primitive key={object.uuid} object={object} />)}

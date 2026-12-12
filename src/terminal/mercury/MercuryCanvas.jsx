@@ -16,6 +16,8 @@ import { CAMERA_DIST, CAMERA_FOV_DEG } from './planet/planetLook';
 import { gasCounts } from './planet/gasStreak';
 import { precompileHidden } from './planet/precompileHidden';
 import { loadSpan } from './planet/loadMarks';
+import { preloadPlanetMaps } from './planet/planetMapLoader';
+import { MAPS } from './planet/mercuryMaps.generated';
 import usePhaseTransition from './usePhaseTransition';
 import useCalm from './useCalm';
 import { createAetherClock, configureAetherClock } from './planet/aetherClock';
@@ -27,6 +29,8 @@ const isMobile = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad/i
 const ACTIVE_OPACITY = 0.45;
 const SEARCH = typeof window !== 'undefined' ? window.location.search : '';
 const TIER = pickTier({ isMobile, search: SEARCH });
+// Start the planet maps now, at module load: the fetch used to begin in a mount effect, behind the first draw's program link.
+preloadPlanetMaps(isMobile ? MAPS.mobile : MAPS.desktop).catch(() => {});
 const PERF_HUD = import.meta.env.DEV && perfHudOn(SEARCH);
 
 // Keeps the four element handles fully in frame at any canvas size (spec: stage layout §2).
