@@ -13,12 +13,23 @@ import { readFieldUniforms } from './councilFieldUniforms';
 
 const CONTEXT_OPTIONS = { alpha: true, premultipliedAlpha: true, antialias: false };
 
-function makeTexture(gl, unit, w, h, internal, format, type, data, wrap) {
+// `mips`: the matter noise is minified several times over on the squashed
+// band, so it gets a mip chain (and anisotropic filtering where offered).
+// The geodesic and deflection tables are sampled at 1:1 and stay plain LINEAR.
+function makeTexture(gl, unit, w, h, internal, format, type, data, wrap, mips = false) {
   const tex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0 + unit);
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  if (mips) gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  if (mips) {
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) {
+      const max = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+      gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, max));
+    }
+  }
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
@@ -90,7 +101,7 @@ export default function CouncilField({ simRef, uiRef, seated, pointerRef, mode, 
       texRef.current = [
         makeTexture(gl, 0, N_PHI, N_B, gl.R16F, gl.RED, gl.FLOAT, geodesic, gl.CLAMP_TO_EDGE),
         makeTexture(gl, 1, N_D, 1, gl.R16F, gl.RED, gl.FLOAT, deflect, gl.CLAMP_TO_EDGE),
-        makeTexture(gl, 2, MATTER_N, MATTER_N, gl.R8, gl.RED, gl.UNSIGNED_BYTE, matterTexture(), gl.REPEAT),
+        makeTexture(gl, 2, MATTER_N, MATTER_N, gl.R8, gl.RED, gl.UNSIGNED_BYTE, matterTexture(), gl.REPEAT, true),
       ];
     },
 

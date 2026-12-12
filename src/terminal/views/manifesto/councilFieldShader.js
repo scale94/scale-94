@@ -137,55 +137,119 @@ vec3 blackbody(float Tk) {
 }
 
 // ── disk matter (§7.3) ─────────────────────────────────────────────────────
-float matterLayer(float lr, float psi, float seed) {
-  vec2 uv = vec2(psi / TAU + seed, lr * 2.0 + seed * 0.37);
-  float coarse = texture(u_matter, uv).r;
-  float fine = texture(u_matter, uv * vec2(3.0, 4.0) + 0.5).r;
+// Filtered, not point-sampled: at i = 80° the band is squashed to ~0.17 of its
+// height, so the fine octave is minified several times over and a plain
+// texture() shimmers. The UV gradients are taken once per pixel in uniform
+// control flow (prepGrads) and handed to textureGrad inside the divergent
+// hit branches, where implicit derivatives would be undefined.
+float psiAt(float phi, float cosA, float sinA) {
+  float sp = sin(phi);
+  float cp = cos(phi);
+  return atan(sp * sinA * COS_I - cp * SIN_I, sp * cosA);
+}
+
+// Both flow layers' texture coordinates: (u0, v0, u1, v1).
+vec4 matterUV(float r, float psi) {
+  float rc = clamp(r, R_IN, R_OUT);
+  float om = OMEGA_ISCO_VIS * pow(rc / R_IN, -1.5);
+  float lr = log(rc / R_IN) / log(R_OUT / R_IN);
+  return vec4((psi + SPIN * om * u_flow.x) / TAU + u_flow.z, lr * 2.0 + u_flow.z * 0.37,
+              (psi + SPIN * om * u_flow.y) / TAU + u_flow.w, lr * 2.0 + u_flow.w * 0.37);
+}
+
+// atan's branch cut makes u jump by a whole period between neighbouring
+// pixels; the texture is periodic, so the true gradient is the wrapped one.
+vec4 wrapGrad(vec4 d) {
+  d.xz -= round(d.xz);
+  return d;
+}
+
+float matterLayer(vec2 uv, vec2 dx, vec2 dy) {
+  const vec2 FS = vec2(3.0, 4.0);
+  float coarse = textureGrad(u_matter, uv, dx, dy).r;
+  float fine = textureGrad(u_matter, uv * FS + 0.5, dx * FS, dy * FS).r;
   return coarse * 0.65 + fine * 0.35;
 }
 
-float matter(float r, float psi) {
-  float om = OMEGA_ISCO_VIS * pow(r / R_IN, -1.5);
-  float lr = log(r / R_IN) / log(R_OUT / R_IN);
-  float n0 = matterLayer(lr, psi + SPIN * om * u_flow.x, u_flow.z);
-  float n1 = matterLayer(lr, psi + SPIN * om * u_flow.y, u_flow.w);
+float matter(vec4 uv, vec4 dx, vec4 dy) {
+  float n0 = matterLayer(uv.xy, dx.xy, dy.xy);
+  float n1 = matterLayer(uv.zw, dx.zw, dy.zw);
   float w0 = u_flow_w;
   float w1 = 1.0 - w0;
   float n = 0.5 + (w0 * (n0 - 0.5) + w1 * (n1 - 0.5)) * inversesqrt(w0 * w0 + w1 * w1);
   return clamp(n, 0.0, 1.0);
 }
 
+// ── per-pixel gradient state, written once by prepGrads ────────────────────
+float gR0;
+float gR1;
+vec2 gRw;
+vec4 gDx0;
+vec4 gDy0;
+vec4 gDx1;
+vec4 gDy1;
+
+// Must run in uniform control flow (it takes derivatives). The centre
+// sample's gradients stand in for every sub-sample of the same pixel.
+void prepGrads(float b, float cosA, float sinA) {
+  float phi0 = atan(COS_I, -sinA * SIN_I);
+  gR0 = rayRadius(b, phi0);
+  gR1 = rayRadius(b, phi0 + PI);
+  // Capture/escape sentinels make fwidth(r) enormous next to the hole;
+  // clamping keeps the rim ramps from smearing across the whole disk.
+  gRw = clamp(vec2(fwidth(gR0), fwidth(gR1)), 0.02, 0.6);
+  vec4 uv0 = matterUV(gR0, psiAt(phi0, cosA, sinA));
+  vec4 uv1 = matterUV(gR1, psiAt(phi0 + PI, cosA, sinA));
+  gDx0 = wrapGrad(dFdx(uv0));
+  gDy0 = wrapGrad(dFdy(uv0));
+  gDx1 = wrapGrad(dFdx(uv1));
+  gDy1 = wrapGrad(dFdy(uv1));
+}
+
 // ── disk emission (§7.3–7.4) ───────────────────────────────────────────────
-vec3 diskEmission(float r, float psi, float b, float cosA) {
+vec3 diskEmission(float r, float b, float cosA, vec4 uv, vec4 dx, vec4 dy) {
   float F = pow(r, -3.0) * (1.0 - sqrt(R_IN / r));
   float Fn = max(F, 0.0) / F_MAX;
   float om = sqrt(0.5 / (r * r * r));
   float onePlusZ = inversesqrt(1.0 - 1.5 / r) * (1.0 - SPIN * om * b * cosA * SIN_I);
   float g = 1.0 / max(onePlusZ, 0.05);
   float T = T_PEAK * pow(Fn, T_EXP) * g;
-  float m = matter(r, psi);
+  float m = matter(uv, dx, dy);
   float I = g * g * g * g * Fn * pow(m, 1.6) * DISK_GAIN;
   return blackbody(T) * I;
 }
 
-// Primary (n = 0) then secondary (n = 1) disk-plane crossing (§7.2). The
-// first crossing that lands on the disk wins: the disk is optically thick.
-vec4 diskAt(float b, float cosA, float sinA, float shiftU, out float nHit) {
-  nHit = -1.0;
+// Box-filter coverage of the annulus R_IN..R_OUT for one pixel footprint w.
+float diskCover(float r, float w) {
+  return clamp((r - R_IN) / w + 0.5, 0.0, 1.0) * clamp((R_OUT - r) / w + 0.5, 0.0, 1.0);
+}
+
+// Primary (n = 0) then secondary (n = 1) disk-plane crossing (§7.2). The disk
+// is optically thick, so the primary occludes the secondary, but by coverage
+// rather than a hard test: a half-covered rim pixel shows half of the image
+// behind it. Returns (emission, total coverage). flare scales the n = 1
+// image (FLASH's photon-ring flare). reuse takes r from prepGrads, which is
+// only valid for the pixel centre at zero shift.
+vec4 diskAt(float b, float cosA, float sinA, float shiftU, float flare, bool reuse) {
   float bs = max(b + shiftU / R_S_U, 0.0);
   float phi0 = atan(COS_I, -sinA * SIN_I);
-  for (int n = 0; n < 2; n++) {
-    float phi = phi0 + float(n) * PI;
-    float r = rayRadius(bs, phi);
-    if (r >= R_IN && r <= R_OUT) {
-      nHit = float(n);
-      float sp = sin(phi);
-      float cp = cos(phi);
-      float psi = atan(sp * sinA * COS_I - cp * SIN_I, sp * cosA);
-      return vec4(diskEmission(r, psi, bs, cosA), 1.0);
-    }
+  float r0 = reuse ? gR0 : rayRadius(bs, phi0);
+  float r1 = reuse ? gR1 : rayRadius(bs, phi0 + PI);
+  float c0 = diskCover(r0, gRw.x);
+  float c1 = diskCover(r1, gRw.y);
+  vec3 e = vec3(0.0);
+  float rem = 1.0;
+  if (c0 > 0.0) {
+    vec4 uv = matterUV(r0, psiAt(phi0, cosA, sinA));
+    e += c0 * diskEmission(r0, bs, cosA, uv, gDx0, gDy0);
+    rem = 1.0 - c0;
   }
-  return vec4(0.0);
+  if (c1 > 0.0 && rem > 0.0) {
+    vec4 uv = matterUV(r1, psiAt(phi0 + PI, cosA, sinA));
+    e += rem * c1 * flare * diskEmission(r1, bs, cosA, uv, gDx1, gDy1);
+    rem *= 1.0 - c1;
+  }
+  return vec4(e, 1.0 - rem);
 }
 
 // ── filaments (§7.5) ───────────────────────────────────────────────────────
@@ -307,14 +371,22 @@ float bayer4(vec2 fc) {
 }
 
 vec2 ringToView(vec2 n) { return vec2(n.x * VIEW_W + VIEW_X0, (1.0 - n.y) * VIEW_H); }
+vec2 fragToView(vec2 fc) {
+  vec2 uv = fc / u_resolution;
+  return vec2(uv.x * VIEW_W + VIEW_X0, (1.0 - uv.y) * VIEW_H);
+}
 
-void main() {
-  vec2 uv = gl_FragCoord.xy / u_resolution;
-  vec2 p = vec2(uv.x * VIEW_W + VIEW_X0, (1.0 - uv.y) * VIEW_H);
-  vec2 q = p - CENTER;
-  float rq = length(q);
+// The disk layer at one point of the view: HDR emission and how much of the
+// sample is event-horizon shadow (box-filtered across the rim, so the silhouette
+// is a soft one-pixel edge instead of a staircase).
+void diskSample(vec2 pp, float pb, bool reuse, out vec3 disk, out float sA) {
+  vec2 qq = pp - CENTER;
+  float rq = length(qq);
   float b = rq / R_S_U;
-  vec2 dir = rq > 1e-4 ? vec2(q.x, -q.y) / rq : vec2(1.0, 0.0); // image plane, +Y up
+  disk = vec3(0.0);
+  sA = 0.0;
+  if (b >= R_OUT + 1.0) return;
+  vec2 dir = rq > 1e-4 ? vec2(qq.x, -qq.y) / rq : vec2(1.0, 0.0); // image plane, +Y up
 
   int ph = u_anim_phase;
   float t = u_phase_t;
@@ -323,27 +395,45 @@ void main() {
   else if (ph == 2 || ph == 3) boost += 1.2 * u_intensity;
   else if (ph == 4) boost += 1.2 * (1.0 - t) * u_intensity;
 
-  vec3 disk = vec3(0.0);
-  bool shadow = false;
-  if (b < R_OUT + 1.0) {
-    float nG;
-    vec4 dG = diskAt(b, dir.x, dir.y, 0.0, nG);
-    if (ph == 2 && u_intensity > 0.0) {
-      float shift = 1.8 * (1.0 - t);
-      float nR;
-      float nB;
-      vec4 dR = diskAt(b, dir.x, dir.y, shift, nR);
-      vec4 dB = diskAt(b, dir.x, dir.y, -shift, nB);
-      float flare = 1.0 + 8.0 * (1.0 - t) * (1.0 - t);
-      disk = vec3(dR.r * (nR == 1.0 ? flare : 1.0),
-                  dG.g * (nG == 1.0 ? flare : 1.0),
-                  dB.b * (nB == 1.0 ? flare : 1.0));
-    } else {
-      disk = dG.rgb;
-    }
-    disk *= boost;
-    shadow = dG.a < 0.5 && b < B_C;
+  vec4 dG;
+  if (ph == 2 && u_intensity > 0.0) {
+    float shift = 1.8 * (1.0 - t);
+    float flare = 1.0 + 8.0 * (1.0 - t) * (1.0 - t);
+    dG = diskAt(b, dir.x, dir.y, 0.0, flare, reuse);
+    vec4 dR = diskAt(b, dir.x, dir.y, shift, flare, false);
+    vec4 dB = diskAt(b, dir.x, dir.y, -shift, flare, false);
+    disk = vec3(dR.r, dG.g, dB.b);
+  } else {
+    dG = diskAt(b, dir.x, dir.y, 0.0, 1.0, reuse);
+    disk = dG.rgb;
   }
+  disk *= boost;
+  sA = clamp((B_C - b) / pb + 0.5, 0.0, 1.0) * (1.0 - dG.a);
+}
+
+// Tone-map and encode one sample to premultiplied output. Inside the shadow
+// only the flash core shows (the filament, arms and jet are masked).
+vec4 finishPx(vec3 disk, vec3 fx, vec3 core, float sA) {
+  vec3 c = 1.0 - exp(-1.4 * (disk + core + fx * (1.0 - sA)));
+  c = pow(c, vec3(1.0 / 2.2));
+  float a = max(max(c.r, c.g), c.b);
+  return vec4(c, a + (1.0 - a) * sA);
+}
+
+void main() {
+  vec2 p = fragToView(gl_FragCoord.xy);
+  vec2 q = p - CENTER;
+  float rq = length(q);
+  float b = rq / R_S_U;
+  float pxU = VIEW_W / u_resolution.x;      // one pixel, in view units
+  float pb = pxU / R_S_U;                    // ... and in Schwarzschild radii
+  vec2 dir = rq > 1e-4 ? vec2(q.x, -q.y) / rq : vec2(1.0, 0.0);
+
+  int ph = u_anim_phase;
+  float t = u_phase_t;
+
+  bool inDisk = b < R_OUT + 1.0;
+  if (inDisk) prepGrads(b, dir.x, dir.y);
 
   vec3 fx = vec3(0.0);
   vec3 core = vec3(0.0);
@@ -372,10 +462,32 @@ void main() {
     core *= u_intensity;
   }
 
-  vec3 emissive = shadow ? core : disk + fx + core;
-  vec3 c = 1.0 - exp(-1.4 * emissive);
-  c = pow(c, vec3(1.0 / 2.2));
-  float a = shadow ? 1.0 : max(max(c.r, c.g), c.b);
+  // The photon ring (the n = 1 image hugging the shadow) is 1–2 px wide and
+  // its radius sweeps the whole disk range inside that width, so no analytic
+  // coverage exists for it: it breaks into dots under one sample per pixel.
+  // Supersample a thin collar around b_c with 8 low-discrepancy sub-pixel
+  // samples, each tone-mapped before the average (a premultiplied resolve).
+  // The collar is ~1% of the field, so this costs almost nothing.
+  vec4 px;
+  if (inDisk && b > B_C - 2.0 * pb && b < B_C + 3.0 * pb + 0.05) {
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 8; i++) {
+      vec2 o = fract(vec2(0.7548776662, 0.5698402910) * float(i + 1)) - 0.5;
+      vec3 d;
+      float sA;
+      diskSample(fragToView(gl_FragCoord.xy + o), pb, false, d, sA);
+      acc += finishPx(d, fx, core, sA);
+    }
+    px = acc * 0.125;
+  } else {
+    vec3 d;
+    float sA;
+    diskSample(p, pb, true, d, sA);
+    px = finishPx(d, fx, core, sA);
+  }
+
+  vec3 c = px.rgb;
+  float a = px.a;
   if (a > 0.0) c += (bayer4(gl_FragCoord.xy) - 0.5) / 255.0;
   c = clamp(c, 0.0, a);
   fragColor = vec4(c, a);

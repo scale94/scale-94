@@ -22,7 +22,7 @@ const CONSTANTS = {
   BLEND: 0x0be2, DEPTH_TEST: 0x0b71,
   SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303, ONE: 1,
   TEXTURE_2D: 0x0de1, TEXTURE0: 0x84c0, RGBA: 0x1908, RGBA8: 0x8058,
-  UNSIGNED_BYTE: 0x1401, LINEAR: 0x2601, REPEAT: 0x2901,
+  UNSIGNED_BYTE: 0x1401, LINEAR: 0x2601, LINEAR_MIPMAP_LINEAR: 0x2703, REPEAT: 0x2901,
   CLAMP_TO_EDGE: 0x812f,
   TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800,
   TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
@@ -49,7 +49,7 @@ const V1_METHODS = [
   'activeTexture', 'deleteTexture',
   'createFramebuffer', 'bindFramebuffer', 'framebufferTexture2D',
   'deleteFramebuffer',
-  'texSubImage2D',
+  'texSubImage2D', 'generateMipmap',
   'getExtension', 'blendFuncSeparate', 'checkFramebufferStatus',
 ];
 
