@@ -15,8 +15,6 @@ import { TIERS, pickTier, perfHudOn } from './planet/planetQuality';
 import { CAMERA_DIST, CAMERA_FOV_DEG } from './planet/planetLook';
 import { gasCounts } from './planet/gasStreak';
 import { precompileHidden } from './planet/precompileHidden';
-import { loadSpan, loadGpuSync, loadMarksOn } from './planet/loadMarks';
-import { onPlanetShown } from './planet/planetShown';
 import { preloadPlanetMaps } from './planet/planetMapLoader';
 import { MAPS } from './planet/mercuryMaps.generated';
 import usePhaseTransition from './usePhaseTransition';
@@ -30,7 +28,7 @@ const isMobile = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad/i
 const ACTIVE_OPACITY = 0.45;
 const SEARCH = typeof window !== 'undefined' ? window.location.search : '';
 const TIER = pickTier({ isMobile, search: SEARCH });
-// Start the planet maps now, at module load: the fetch used to begin in a mount effect, behind the first draw's program link.
+// Start the planet maps at module load: the fetch used to begin in a mount effect, behind the first draw's program link.
 preloadPlanetMaps(isMobile ? MAPS.mobile : MAPS.desktop).catch(() => {});
 const PERF_HUD = import.meta.env.DEV && perfHudOn(SEARCH);
 
@@ -56,41 +54,8 @@ function PrecompileGasFlows() {
   useEffect(() => {
     const flows = [];
     scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uOpacity) flows.push(o); });
-    try { loadSpan('precompileGasFlows', () => precompileHidden(gl, scene, camera, flows))?.catch(() => {}); } catch { /* the old first-tap compile */ }
-    loadGpuSync('sync-after-gasFlows', gl); // ?mercuryPerf bisect: what the four gas programs cost the GPU process
+    try { precompileHidden(gl, scene, camera, flows)?.catch(() => {}); } catch { /* the old first-tap compile */ }
   }, [gl, scene, camera]);
-  return null;
-}
-
-// The planet's first shaded frame waits on the GPU process finishing the first draws of everything ELSE that is visible at
-// mount (exosphere, beads, the small meshes): phone traces (2026-12) put the whole 0.5 s / ~2.15 s wait on the first blocking
-// call in this context, behind no shader that could cost it, with other contexts' pings answering in 6 ms at the same
-// moment. So those objects stay hidden until the planet is on screen, then come back one per REVEAL_STEP_MS: their first
-// draws (and any lazy driver build) land behind the planet instead of in front of it. Nothing is lowered; they were
-// empty or near-empty in the first second anyway. ?mercuryPerf spans draw-sync[...] time each object's first draw.
-const REVEAL_STEP_MS = 150;
-function StagedReveal() {
-  const gl = useThree((s) => s.gl);
-  const scene = useThree((s) => s.scene);
-  useLayoutEffect(() => {
-    const held = [];
-    scene.traverseVisible((o) => { if (o.material && (o.isMesh || o.isPoints || o.isLine)) held.push(o); });
-    held.forEach((o) => { o.visible = false; });
-    let cancelled = false;
-    const timers = [];
-    const reveal = (i) => {
-      if (cancelled || i >= held.length) return;
-      const o = held[i];
-      o.visible = true;
-      if (loadMarksOn()) {
-        const label = `${i} ${o.type} ${o.material.type} fs${o.material.fragmentShader?.length ?? 0}`;
-        requestAnimationFrame(() => requestAnimationFrame(() => loadGpuSync(`draw-sync[${label}]`, gl)));
-      }
-      timers.push(setTimeout(() => reveal(i + 1), REVEAL_STEP_MS));
-    };
-    const off = onPlanetShown(gl, () => reveal(0));
-    return () => { cancelled = true; off(); timers.forEach(clearTimeout); held.forEach((o) => { o.visible = true; }); };
-  }, [gl, scene]);
   return null;
 }
 
@@ -231,7 +196,6 @@ export default function MercuryCanvas({
           planetWindow={1}
         />
 
-        <StagedReveal />
         <PrecompileGasFlows />
 
         <MercuryPlanet

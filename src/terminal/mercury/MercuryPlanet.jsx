@@ -64,10 +64,9 @@ import { canBakeNebula, bakeNebula } from './nebulaBake';
 import { createElementSky } from './elementSkyBake';
 import { studioMeanCached, studioMeanLiquidCached, SKY_W_MIN } from './planet/aetherSky';
 import { createMercuryEyeFeed, feedMercuryEye } from './mercuryEye';
-import { loadMark, loadFrame, loadSpan, loadGpuSync, loadMarksOn } from './planet/loadMarks';
+import { loadMark, loadMarksOn } from './planet/loadMarks';
 import { preloadPlanetMaps, planetMapTexture } from './planet/planetMapLoader';
 import { precompileHidden } from './planet/precompileHidden';
-import { notifyPlanetShown } from './planet/planetShown';
 
 const EPHEMERIS_REFRESH_S = 1;
 const SHOW_TIMEOUT_MS = 8000; // a slow connection shows the flat sphere rather than a black canvas
@@ -414,8 +413,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   // re-rendered only on frames an element's sky has weight. Shared by reference like the nebula's map.
   const elementSky = useRef(null);
   useEffect(() => {
-    elementSky.current = loadSpan('createElementSky', () => createElementSky(gl, canBakeNebula(gl)));
-    loadGpuSync('sync-after-elementSky', gl);
+    elementSky.current = createElementSky(gl, canBakeNebula(gl));
     return () => { elementSky.current?.dispose(); elementSky.current = null; };
   }, [gl]);
 
@@ -500,8 +498,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     shown.current = true;
     if (planetMesh.current) planetMesh.current.visible = true;
     loadMark('planet-shown');
-    notifyPlanetShown(gl);
-  }, [gl]);
+  }, []);
   useEffect(() => {
     const id = setTimeout(showPlanet, SHOW_TIMEOUT_MS);
     return () => clearTimeout(id);
@@ -511,10 +508,11 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   useEffect(() => {
     const mesh = planetMesh.current;
     if (!mesh || shown.current) return;
-    try { loadSpan('planetProgramWarm', () => precompileHidden(gl, scene, camera, [mesh]))?.catch(() => {}); } catch { /* first-draw compile */ }
-    loadGpuSync('sync-after-planetWarm', gl);
+    try { precompileHidden(gl, scene, camera, [mesh])?.catch(() => {}); } catch { /* first-draw compile */ }
   }, [gl, scene, camera, material]);
-  loadMark('planet-mount', `gl ${gl.capabilities.isWebGL2 ? 'webgl2' : 'webgl1'}; parallelCompile ${!!gl.extensions.has('KHR_parallel_shader_compile')}`);
+  useEffect(() => {
+    if (loadMarksOn()) loadMark('planet-mount', `parallelCompile ${!!gl.extensions.has('KHR_parallel_shader_compile')}`);
+  }, [gl]);
   const [maps, setMaps] = useState(null);
   useEffect(() => {
     const set = isMobile ? MAPS.mobile : MAPS.desktop;
@@ -536,16 +534,8 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   // Upload while still hidden (the bind has just run in the layout effect), then show.
   useEffect(() => {
     if (!maps) return;
-    // Diagnostic (?mercuryPerf only): a blocking GPU sync BEFORE the upload. If this span holds the ~2 s and the upload
-    // span collapses, the stall was queued GPU-process work (the planet program's real build), not the texture.
-    // readPixels, not finish(): finish() returned 0 ms on the phone even with work queued (2026-12 run), so it is no sync.
-    if (loadMarksOn()) {
-      const ctx = gl.getContext();
-      const px = new Uint8Array(4);
-      loadSpan('diag-gpu-sync-before-upload', () => ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, px));
-    }
-    loadSpan('upload-albedo', () => gl.initTexture(maps.albedo));
-    loadSpan('upload-dem', () => gl.initTexture(maps.dem));
+    gl.initTexture(maps.albedo);
+    gl.initTexture(maps.dem);
     showPlanet();
   }, [maps, gl, showPlanet]);
 
@@ -560,21 +550,6 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   const nextEphemeris = useRef(0);
   useLayoutEffect(() => { nextEphemeris.current = 0; }, [material]);
   // Neutral has no gas flow to count frames, so the planet does.
-  // Instrumentation: when the planet's program has linked (KHR_parallel_shader_compile makes isReady non-blocking).
-  useEffect(() => {
-    if (!loadMarksOn()) return undefined;
-    let stop = false;
-    const t0 = performance.now();
-    const poll = () => {
-      if (stop || performance.now() - t0 > 20000) return;
-      let ready = false;
-      try { const prog = gl.properties.get(material)?.currentProgram; ready = !!prog && prog.isReady(); } catch { ready = false; }
-      if (ready) loadMark('planet-program-ready'); else setTimeout(poll, 5);
-    };
-    poll();
-    return () => { stop = true; };
-  }, [gl, material]);
-  const loadFrameIndex = useRef(0);
   const fpsFrames = useRef(0);
   const fpsTime = useRef(0);
   useFrame(({ clock }, delta) => {
@@ -588,10 +563,6 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
       }
     }
     const u = material.uniforms;
-    loadMark('first-frame');
-    loadFrame(delta);
-    if (u.uHasMaps.value === 1) loadMark('first-frame-maps-bound', `frame #${loadFrameIndex.current}`);
-    loadFrameIndex.current++;
     const t = clock.elapsedTime;
     u.uTime.value = t;
     u.uExposure.value = PLANET_TUNE.exposure;
