@@ -18,6 +18,7 @@ import { precompileHidden } from './planet/precompileHidden';
 import { loadSpan } from './planet/loadMarks';
 import { preloadPlanetMaps } from './planet/planetMapLoader';
 import { MAPS } from './planet/mercuryMaps.generated';
+import { prewarmPlanetProgram } from './planet/prewarmPlanet';
 import usePhaseTransition from './usePhaseTransition';
 import useCalm from './useCalm';
 import { createAetherClock, configureAetherClock } from './planet/aetherClock';
@@ -31,6 +32,8 @@ const SEARCH = typeof window !== 'undefined' ? window.location.search : '';
 const TIER = pickTier({ isMobile, search: SEARCH });
 // Start the planet maps now, at module load: the fetch used to begin in a mount effect, behind the first draw's program link.
 preloadPlanetMaps(isMobile ? MAPS.mobile : MAPS.desktop).catch(() => {});
+// ...and build the planet program in a scratch context while the boot sequence still has ~6 s to run (prewarmPlanet.js).
+if (typeof window !== 'undefined') setTimeout(() => prewarmPlanetProgram({ isMobile, tier: TIER, search: SEARCH }), 200);
 const PERF_HUD = import.meta.env.DEV && perfHudOn(SEARCH);
 
 // Keeps the four element handles fully in frame at any canvas size (spec: stage layout §2).

@@ -67,6 +67,7 @@ import { createMercuryEyeFeed, feedMercuryEye } from './mercuryEye';
 import { loadMark, loadFrame, loadSpan, loadMarksOn } from './planet/loadMarks';
 import { preloadPlanetMaps, planetMapTexture } from './planet/planetMapLoader';
 import { precompileHidden } from './planet/precompileHidden';
+import { releasePrewarm } from './planet/prewarmPlanet';
 
 const EPHEMERIS_REFRESH_S = 1;
 const SHOW_TIMEOUT_MS = 8000; // a slow connection shows the flat sphere rather than a black canvas
@@ -498,6 +499,7 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
     shown.current = true;
     if (planetMesh.current) planetMesh.current.visible = true;
     loadMark('planet-shown');
+    releasePrewarm(); // the scratch context has done its job (or never will)
   }, []);
   useEffect(() => {
     const id = setTimeout(showPlanet, SHOW_TIMEOUT_MS);
