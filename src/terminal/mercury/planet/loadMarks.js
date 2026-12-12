@@ -76,6 +76,7 @@ if (ON) {
       for (const e of list.getEntries()) if (longTasks.length < 40) longTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration) });
     }).observe({ type: 'longtask', buffered: true });
   } catch { /* longtask unsupported: spans and longFrames still report */ }
+  if (/[?&]mercuryPing\b/.test(window.location.search)) import('./gpuPing').then((m) => m.startGpuPing());
   performance.setResourceTimingBufferSize?.(2000); // the default 150 fills with dev modules and the map rows vanish
   window.__mercuryLoad = {
     marks,
@@ -93,7 +94,7 @@ if (ON) {
 function buildReport() {
   const t0 = marks.get('planet-mount')?.t ?? 0;
   const rows = [...marks].map(([name, { t, detail }]) => ({ mark: name, atMs: Math.round(t), sincePlanetMountMs: Math.round(t - t0), detail: detail ?? '' }));
-  return { rows, resources: resourceRows(), frames: [...frames], longFrames: [...longFrames], longTasks: [...longTasks], spans: [...spans], frameCount, lastFrameAt: Math.round(lastFrameAt), nowMs: Math.round(performance.now()), ua: navigator.userAgent };
+  return { rows, resources: resourceRows(), frames: [...frames], longFrames: [...longFrames], longTasks: [...longTasks], spans: [...spans], frameCount, lastFrameAt: Math.round(lastFrameAt), nowMs: Math.round(performance.now()), ping: window.__mercuryPingLog ?? null, ua: navigator.userAgent };
 }
 
 // Once per page: a tagged console line (adb logcat / remote DevTools) and an on-screen box to read or copy off the phone.
