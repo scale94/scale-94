@@ -20,9 +20,11 @@ describe('MercuryCanvas — neutral state wiring', () => {
     expect(canvasSrc.match(/condense=\{0\}/g)?.length).toBe(4);
     expect(canvasSrc).not.toMatch(/condenseFor|phaseCondense|sphereState|pendingPhase/);
   });
-  it('precompiles the hidden flows at mount', () => {
+  it('precompiles the hidden flows one at a time once the planet is on screen, not at mount', () => {
     expect(canvasSrc).toContain("import { precompileHidden } from './planet/precompileHidden';");
-    expect(canvasSrc).toContain('precompileHidden(gl, scene, camera, flows)');
+    expect(canvasSrc).toContain('precompileHidden(gl, scene, camera, [flow])');
+    expect(canvasSrc).toContain('onPlanetShown(gl,');
+    expect(canvasSrc).not.toContain('precompileHidden(gl, scene, camera, flows)');
     expect(canvasSrc).toContain('<PrecompileGasFlows />');
   });
   it('reports the phase from the machine, not from the tap', () => {
