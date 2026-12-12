@@ -94,6 +94,8 @@ function emitReport() {
   const json = JSON.stringify(buildReport());
   console.log(`${TAG} ${json}`);
   showOverlay(json);
+  // ?mercuryBench: after the report is out, time the albedo upload variants on a scratch context (uploadBench.js).
+  if (/[?&]mercuryBench\b/.test(window.location.search)) setTimeout(() => import('./uploadBench').then((m) => m.runAndShow()), 1500);
 }
 
 function showOverlay(json) {
