@@ -532,6 +532,9 @@ export default function MercuryPlanet({ isMobile = false, tier = 'full', calm = 
   // Upload while still hidden (the bind has just run in the layout effect), then show.
   useEffect(() => {
     if (!maps) return;
+    // Diagnostic (?mercuryPerf only): a blocking GPU sync BEFORE the upload. If this span holds the ~2 s and the upload
+    // span collapses, the stall was queued GPU-process work (the planet program's real build), not the texture.
+    if (loadMarksOn()) loadSpan('diag-gpu-sync-before-upload', () => gl.getContext().finish());
     loadSpan('upload-albedo', () => gl.initTexture(maps.albedo));
     loadSpan('upload-dem', () => gl.initTexture(maps.dem));
     showPlanet();
