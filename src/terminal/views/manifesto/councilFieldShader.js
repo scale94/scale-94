@@ -184,6 +184,8 @@ float matter(vec4 uv, vec4 dx, vec4 dy) {
 float gR0;
 float gR1;
 vec2 gRw;
+vec4 gUv0;
+vec4 gUv1;
 vec4 gDx0;
 vec4 gDy0;
 vec4 gDx1;
@@ -198,12 +200,12 @@ void prepGrads(float b, float cosA, float sinA) {
   // Capture/escape sentinels make fwidth(r) enormous next to the hole;
   // clamping keeps the rim ramps from smearing across the whole disk.
   gRw = clamp(vec2(fwidth(gR0), fwidth(gR1)), 0.02, 0.6);
-  vec4 uv0 = matterUV(gR0, psiAt(phi0, cosA, sinA));
-  vec4 uv1 = matterUV(gR1, psiAt(phi0 + PI, cosA, sinA));
-  gDx0 = wrapGrad(dFdx(uv0));
-  gDy0 = wrapGrad(dFdy(uv0));
-  gDx1 = wrapGrad(dFdx(uv1));
-  gDy1 = wrapGrad(dFdy(uv1));
+  gUv0 = matterUV(gR0, psiAt(phi0, cosA, sinA));
+  gUv1 = matterUV(gR1, psiAt(phi0 + PI, cosA, sinA));
+  gDx0 = wrapGrad(dFdx(gUv0));
+  gDy0 = wrapGrad(dFdy(gUv0));
+  gDx1 = wrapGrad(dFdx(gUv1));
+  gDy1 = wrapGrad(dFdy(gUv1));
 }
 
 // ── disk emission (§7.3–7.4) ───────────────────────────────────────────────
@@ -228,7 +230,7 @@ float diskCover(float r, float w) {
 // is optically thick, so the primary occludes the secondary, but by coverage
 // rather than a hard test: a half-covered rim pixel shows half of the image
 // behind it. Returns (emission, total coverage). flare scales the n = 1
-// image (FLASH's photon-ring flare). reuse takes r from prepGrads, which is
+// image (FLASH's photon-ring flare). reuse takes r and the matter UVs from prepGrads, which is
 // only valid for the pixel centre at zero shift.
 vec4 diskAt(float b, float cosA, float sinA, float shiftU, float flare, bool reuse) {
   float bs = max(b + shiftU / R_S_U, 0.0);
@@ -240,12 +242,12 @@ vec4 diskAt(float b, float cosA, float sinA, float shiftU, float flare, bool reu
   vec3 e = vec3(0.0);
   float rem = 1.0;
   if (c0 > 0.0) {
-    vec4 uv = matterUV(r0, psiAt(phi0, cosA, sinA));
+    vec4 uv = reuse ? gUv0 : matterUV(r0, psiAt(phi0, cosA, sinA));
     e += c0 * diskEmission(r0, bs, cosA, uv, gDx0, gDy0);
     rem = 1.0 - c0;
   }
   if (c1 > 0.0 && rem > 0.0) {
-    vec4 uv = matterUV(r1, psiAt(phi0 + PI, cosA, sinA));
+    vec4 uv = reuse ? gUv1 : matterUV(r1, psiAt(phi0 + PI, cosA, sinA));
     e += rem * c1 * flare * diskEmission(r1, bs, cosA, uv, gDx1, gDy1);
     rem *= 1.0 - c1;
   }

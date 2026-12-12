@@ -27,7 +27,7 @@ function makeTexture(gl, unit, w, h, internal, format, type, data, wrap, mips = 
     const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     if (aniso) {
       const max = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
-      gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, max));
+      gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, max));
     }
   }
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);

@@ -91,7 +91,7 @@ exports[`CouncilField GL traffic (spec §8, §10.6) > freezes the init + FLASH f
     "compileShader("shader:0")",
     "getShaderParameter("shader:0", 35713)",
     "createShader(35632)",
-    "shaderSource("shader:1", "src:17278:56effe37")",
+    "shaderSource("shader:1", "src:17345:10bf63d2")",
     "compileShader("shader:1")",
     "getShaderParameter("shader:1", 35713)",
     "createProgram()",
