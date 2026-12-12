@@ -19,6 +19,8 @@ let held = null;
 
 export function prewarmPlanetProgram({ isMobile, tier, search }) {
   if (held || typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return;
+  // ?mercuryNoPrewarm: the A/B switch for phone runs (the stall varies 0.4-2.1 s run to run, so one sample proves nothing).
+  if (/[?&]mercuryNoPrewarm\b/.test(search)) { loadMark('prewarm-skipped'); return; }
   try {
     const calm = calmOverride(search) || !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const { vs, fs } = buildPlanetShader({ tier, calm });
